@@ -2,7 +2,7 @@
 
 Find satellites in telescope images, name them from a catalogue and draw their orbits.
 
-**Status:** the workspace is empty. See [the plan](docs/plan.md).
+**Status:** `tracker-image` reads FITS images. There is no window yet. See [the plan](docs/plan.md).
 
 ## Commands
 
@@ -16,6 +16,16 @@ cargo run -p tracker-app
 
 The images are not part of this repository. Tests read them from `../tracker-data/images`.
 To use a different folder, set `TRACKER_IMAGES`.
+
+The local tests compare each image with answers from astropy. Write them before the first run, and
+again when the images change. This needs [uv](https://docs.astral.sh/uv/).
+
+```bash
+uv run tools/reference.py ../tracker-data/images ../tracker-data/reference
+```
+
+The answers come from the real images, so they stay outside this repository. To use a different
+folder for them, set `TRACKER_REFERENCE`.
 
 ## Catalogue
 

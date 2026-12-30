@@ -1,3 +1,5 @@
 [env]
 # The local images. They are not part of this repository.
 TRACKER_IMAGES = { value = "../tracker-data/images", relative = true }
+# Answers from `tools/reference.py` for those images.
+TRACKER_REFERENCE = { value = "../tracker-data/reference", relative = true }
