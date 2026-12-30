@@ -45,6 +45,18 @@ impl Wcs {
             return Err(ImageError::UnsupportedProjection);
         }
 
+        // astropy, which wrote the reference answers, applies `PV` cards to a plain tangent
+        // plane in some cases and not in others. Refuse to guess.
+        if !distorted && (0..=LAST_TERM).any(|index| has_term(header, index)) {
+            return Err(ImageError::UnsupportedProjection);
+        }
+
+        let declination = header::number(header, "CRVAL2")?;
+        // At +90 degrees the default pole changes, and the formulae below no longer hold.
+        if !(-90.0..90.0).contains(&declination) {
+            return Err(ImageError::BadKeyword("CRVAL2"));
+        }
+
         let cell = |key| header::optional_number(header, key).map(|value| value.unwrap_or(0.0));
         let matrix = [
             [cell("CD1_1")?, cell("CD1_2")?],
@@ -62,7 +74,7 @@ impl Wcs {
             matrix,
             reference_sky_rad: [
                 header::number(header, "CRVAL1")?.to_radians(),
-                header::number(header, "CRVAL2")?.to_radians(),
+                declination.to_radians(),
             ],
             distortion: if distorted {
                 [distortion(header, 1)?, distortion(header, 2)?]
@@ -116,6 +128,12 @@ fn polynomial(terms: &[f64; TERMS], p: f64, q: f64) -> f64 {
         .zip(powers)
         .map(|(term, power)| term * power)
         .sum()
+}
+
+fn has_term(header: &FitsHeader, index: usize) -> bool {
+    [1, 2]
+        .iter()
+        .any(|axis| header.get(&format!("PV{axis}_{index}")).is_some())
 }
 
 /// The `PV` terms of one axis. A card that is absent keeps its default.
