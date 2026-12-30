@@ -83,8 +83,9 @@ All names and numbers are made up.
 - Read site, start time and exposure from the header. Use `DATE-OBS` where a header has two
   times. Headers use two styles of site keywords.
 - Read 16-bit pixels as unsigned. The old Python code got this wrong.
-- Reject a header that the Python reference could read in another way: distortion terms on a
-  plain tangent plane, or a reference point at or past the north pole.
+- Reject a header that the Python reference could read in another way: distortion cards on a
+  plain tangent plane, `PC` matrices, distortion tables, angles that are not in degrees, or a
+  reference point at or past the north pole.
 - Some images store a header orbit. Use it only to check answers. Never use it, or the object
   name, to find, group or identify.
 
@@ -227,4 +228,6 @@ training images allow you to publish.
 - The circle assumption gives wrong answers for stretched orbits, and the fit can still look good.
 - The method is only checked on high orbits.
 - A FITS header has no size limit. A very large damaged header is read in full and then rejected.
+- The reader does not read `TIMESYS`, `RADESYS` or `EQUINOX`. It takes times as UTC and
+  positions as J2000.
 - The plus or minus covers pixel noise only, not clock or camera errors.

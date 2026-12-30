@@ -10,6 +10,12 @@ const TERMS: usize = 11;
 /// The last distortion term that a TPV header can name.
 const LAST_TERM: usize = 39;
 const NO_DISTORTION: [f64; TERMS] = [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+/// Cards with which astropy maps a pixel in another way: a second kind of matrix, and
+/// distortion tables.
+const UNREAD_CARDS: [&str; 10] = [
+    "PC1_1", "PC1_2", "PC2_1", "PC2_2", "CPDIS1", "CPDIS2", "CQDIS1", "CQDIS2", "D2IMDIS1",
+    "D2IMDIS2",
+];
 
 /// A direction on the sky, in degrees, in the frame of the plate solution.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -30,7 +36,6 @@ pub struct Wcs {
 }
 
 impl Wcs {
-    #[allow(clippy::float_cmp)] // The default pole is written as this exact number.
     pub(crate) fn from_header(header: &FitsHeader) -> Result<Self, ImageError> {
         let distorted = match (
             header::text(header, "CTYPE1")?,
@@ -40,16 +45,7 @@ impl Wcs {
             ("RA---TPV", "DEC--TPV") => true,
             _ => return Err(ImageError::UnsupportedProjection),
         };
-        // The formulae below hold only for the default pole.
-        if header::optional_number(header, "LONPOLE")?.is_some_and(|pole| pole != 180.0) {
-            return Err(ImageError::UnsupportedProjection);
-        }
-
-        // astropy, which wrote the reference answers, applies `PV` cards to a plain tangent
-        // plane in some cases and not in others. Refuse to guess.
-        if !distorted && (0..=LAST_TERM).any(|index| has_term(header, index)) {
-            return Err(ImageError::UnsupportedProjection);
-        }
+        refuse_other_readings(header, distorted)?;
 
         let declination = header::number(header, "CRVAL2")?;
         // At +90 degrees the default pole changes, and the formulae below no longer hold.
@@ -106,6 +102,33 @@ impl Wcs {
             dec_deg: dec.to_degrees(),
         }
     }
+}
+
+/// Refuses a header that astropy, which writes the reference answers, maps in another way.
+#[allow(clippy::float_cmp)] // The default pole is written as this exact number.
+fn refuse_other_readings(header: &FitsHeader, distorted: bool) -> Result<(), ImageError> {
+    // The mapping holds only for the default pole.
+    if header::optional_number(header, "LONPOLE")?.is_some_and(|pole| pole != 180.0) {
+        return Err(ImageError::UnsupportedProjection);
+    }
+    if UNREAD_CARDS.iter().any(|card| header.get(card).is_some()) {
+        return Err(ImageError::UnsupportedProjection);
+    }
+    // On a plain tangent plane astropy applies SIP cards, and in some cases `PV` cards.
+    if !distorted {
+        let sip = ["A_ORDER", "B_ORDER"]
+            .iter()
+            .any(|card| header.get(card).is_some());
+        if sip || (0..=LAST_TERM).any(|index| has_term(header, index)) {
+            return Err(ImageError::UnsupportedProjection);
+        }
+    }
+    for unit in ["CUNIT1", "CUNIT2"] {
+        if header.get(unit).is_some() && header::text(header, unit)? != "deg" {
+            return Err(ImageError::BadKeyword(unit));
+        }
+    }
+    Ok(())
 }
 
 fn polynomial(terms: &[f64; TERMS], p: f64, q: f64) -> f64 {
