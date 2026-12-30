@@ -162,8 +162,10 @@ These built together on macOS, and their numbers matched a Python reference:
 - `fitsrs` `0.4`, which does not apply the unsigned pixel offset: add 32768 to 16-bit values
 - `satkit` `0.26` with no default features, for orbit prediction and coordinate frames
 
+Also in use: `thiserror`, and for tests `rstest`, `proptest`, `serde` and `serde_json`.
+
 Not yet tried: `ort` (ONNX Runtime; version 2.0 is still a release candidate), `nalgebra`,
-`ureq`, `serde`, `serde_json`, `secrecy`, `thiserror`, `tracing`, `rstest`, `proptest`.
+`ureq`, `secrecy`, `tracing`.
 
 Write these ourselves:
 
