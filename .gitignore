@@ -1,0 +1,15 @@
+/target
+.DS_Store
+
+# The model file stays out of this repository (docs/adr/0002).
+*.onnx
+*.pt
+
+# Real images and catalogue downloads must never reach this repository.
+*.fit
+*.fits
+*.fts
+*.tle
+.env*
+# Made-up images for the documentation are the one exception.
+!docs/mocks/*.fits

@@ -1,0 +1,10 @@
+[package]
+name = "tracker-orbit"
+description = "Time, coordinates, orbit fit and uncertainty. No file or network access."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true

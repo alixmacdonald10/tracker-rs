@@ -1,0 +1,222 @@
+# Plan
+
+Words in **bold** in [GLOSSARY.md](../GLOSSARY.md) mean the same thing here.
+Decisions are recorded in [adr/](adr/).
+
+## What version 1 must prove
+
+From 3 images, the app finds the object with the thesis model, names it, and shows our orbit
+next to the catalogue orbit.
+
+It is a live demo on a Mac with real images. The public repository shows mock screenshots.
+Letting a stranger run it is not a goal.
+
+## Rules for this repository
+
+- No real images, and nothing made from them: no measurements, figures, object names or times.
+- Documentation uses mock images only. Everything else uses the real local images.
+- No Space-Track downloads, no logins and no model file.
+
+## What the images must have
+
+- Sky coordinates in the FITS header.
+- A telescope that follows the stars, so the object leaves a streak.
+- One moving object in each group.
+- A high orbit.
+
+The app says which one is missing where it can tell. The README lists all four.
+
+## What you do in the app
+
+1. Open a folder. The app groups images from the same site, pointing the same way, taken
+   seconds apart.
+2. Pick a group and press Analyse. It needs at least 3 images. A bigger group uses 3 and says so.
+3. See the streaks, the candidates and the globe. Each image shows the model's box and
+   confidence, which you can hide.
+4. Move the time slider.
+
+When something goes wrong, the app says what:
+
+- **Fewer than 3 images:** Analyse is greyed out.
+- **Model file missing:** images still show, but there is no analysis.
+- **One detection missed:** use the motion of the other two to find where it should be, and fit
+  a line there. Mark it "filled in, not detected". If nothing is there, carry on with 2 and say so.
+- **Fewer than 2 detections:** "no streak found".
+- **Several candidates:** list them all.
+- **No match:** "unknown object", with our orbit only.
+- **No catalogue for that date:** offer to download it.
+
+## Wireframe
+
+All names and numbers are made up.
+
+```
++----------------------------------------------------------------------------+
+| TRACKER  [Open folder]                           Catalogue: 1 Jan 2030  ok |
++--------------+----------------------------+--------------------------------+
+| GROUPS       | IMAGE             [1] 2 3  | GLOBE             drag to turn |
+|              |            +------+        |                                |
+| > group 1    |      .     | ====>| 0.80   |           _..---.._            |
+|     3 images |   *        +------+        |        .-'         '-.         |
+|   group 2    |                        .   |       /     EARTH     \        |
+|     3 images |      .        *            |       \               /        |
+|   group 3    |                  .         |        '-.         .-'         |
+|     2 images |                            |           ''--...--''          |
+|              | [x] model box              |                                |
+|   [Analyse]  | [x] measured streak        |                                |
+|              | [x] catalogue position     |    -- catalogue    == ours     |
++--------------+----------------------------+--------------------------------+
+| CANDIDATES              position  motion  | MOCK-SAT A          3 images   |
+| > MOCK-SAT A     #90001   20"      ok     | distance  36,000 km  +/- 80    |
+|   MOCK-SAT B     #90002  310"      no     | tilt      10 deg               |
+|                                           | our orbit assumes a circle     |
++-------------------------------------------+--------------------------------+
+| TIME  [play]   -24h |---------------O-------------| +24h      +1h 00m      |
+| Our orbit and the catalogue differ by 0.03 deg at this time.               |
++----------------------------------------------------------------------------+
+```
+
+## Method
+
+### Read an image
+
+- Read site, start time and exposure from the header. Use `DATE-OBS` where a header has two
+  times. Headers use two styles of site keywords.
+- Read 16-bit pixels as unsigned. The old Python code got this wrong.
+- Some images store a header orbit. Use it only to check answers. Never use it, or the object
+  name, to find, group or identify.
+
+### Find streaks
+
+1. Prepare the picture:
+   - Background is the mean after sigma clipping (2 sigma, 5 passes). Subtract it and set
+     anything below zero to zero.
+   - Scale from 0 to 1, apply an asinh stretch (0.0025) and convert to 8-bit.
+   - Copy into three channels, shrink the whole image to 640 by 640 and divide by 255.
+2. Run the model once on the whole image. Keep detections with a confidence of 0.3 or more.
+   Do not cut the image into squares.
+3. Measure each streak by fitting a blurred line. A box does not say which diagonal the streak
+   follows, so try both. The two ends are the start and end of the exposure. Drop an end that is
+   off the detector.
+4. Keep the detections that move steadily across the group. Those are the streaks.
+
+### Match the catalogue
+
+- Get the Space-Track records for the date of the images.
+- Predict each object, and compare position, direction and speed with the streaks.
+- A match is within 5 arcminutes and 5% in speed.
+- Orbit records in headers can pad the day of year with spaces and leave a sign blank. Clean
+  them before `satkit` reads them.
+
+### Fit an orbit
+
+- Assume a circle. Solve for radius, tilt, node and position along the orbit.
+- Use many random starting points, and report every distinct solution.
+- Plate-solved positions are relative to the stars. Correct for annual aberration (about
+  20 arcseconds) and for light travel time.
+- Measure the error as the full angle. The opposite direction must count as wrong, or the fit
+  finds false orbits seen through the Earth.
+- Give the distance with a plus or minus figure. Scale the columns before you invert for it.
+  Without this, the figure can come out near zero.
+
+### Compare and move through time
+
+- Draw the catalogue orbit, marked "no error bar", and the fitted orbit, however far you go.
+  The growing gap shows how good the fit is.
+- For an unknown object, draw the fitted orbit alone, marked "rough, assumes a circle".
+- If the catalogue orbit is stretched (eccentricity above 0.01), still draw ours and warn that it
+  assumes a circle. On made-up orbits the typical distance error was 5% at eccentricity 0.2 and
+  31% at 0.6, and the fit still looked good.
+- GPUI has no 3D. Project the points to 2D and draw lines and dots. Coastlines come from
+  Natural Earth (public domain).
+- Run the analysis on GPUI's background executor.
+
+## Settings
+
+A settings file with defaults, and no settings screen:
+
+- detection confidence (0.3)
+- match limits (5 arcminutes, 5%)
+- eccentricity that triggers the warning (0.01)
+- where the model file is
+
+## Crates
+
+- `tracker-orbit`: time, coordinates, the orbit fit and its plus or minus. No files, no network.
+- `tracker-image`: read FITS images, run the model, measure streaks. Uses orbit.
+- `tracker-catalogue`: download, cache and match catalogue orbits. Uses orbit.
+- `tracker-session`: runs the three in order, so the whole process can be tested without the
+  window. Uses all of the above.
+- `tracker-app`: the GPUI window only. Uses session.
+
+## Libraries
+
+Add each one when the code first needs it.
+
+These built together on macOS, and their numbers matched a Python reference:
+
+- `gpui` `=0.3.0`
+- `gpui_platform` `=0.3.0`, with features `runtime_shaders` (no full Xcode needed) and
+  `font-kit` (without it there is no text)
+- `gpui-component` `=1.2.0`, which pins the same `gpui`
+- `fitsrs` `0.4`, which does not apply the unsigned pixel offset: add 32768 to 16-bit values
+- `satkit` `0.26` with no default features, for orbit prediction and coordinate frames
+
+Not yet tried: `ort` (ONNX Runtime; version 2.0 is still a release candidate), `nalgebra`,
+`ureq`, `serde`, `serde_json`, `secrecy`, `thiserror`, `tracing`, `rstest`, `proptest`.
+
+Write these ourselves:
+
+- **Pixel to sky conversion.** The images use two projections, TAN and TPV. No TPV support turned
+  up in the `wcs` crate.
+- **The orbit fit solver.** It has 4 unknowns. A small solver on `nalgebra` is enough.
+
+The model is the thesis YOLOv7 model, converted to ONNX once. The converted model gives the same
+boxes as the original. It is kept outside this repository.
+
+## Tests
+
+- Tests that need images are marked `ignore` and read `TRACKER_IMAGES`. They fail if they find
+  no groups.
+- A script writes the answers from the Python prototype into the local data folder.
+- Orbit maths tests use made-up positions, because only those have an exact answer.
+- Checks: `cargo fmt`, `cargo clippy`, `cargo audit`, `cargo test`.
+
+## Build order
+
+Each step builds its own error screens.
+
+1. **CI and reading images.** Done when pixels and sky positions match the Python prototype.
+2. **Window: open a folder, group, show images.** Done when every local group appears.
+3. **Globe with coastlines, one orbit and the time slider.** Done when you can turn the globe and
+   move through time.
+4. **Find streaks with the model.** Done when every local group gives 3 streaks and nothing else,
+   matching the Python prototype.
+5. **Match the catalogue.** Done when the top candidate in every group is the object named in the
+   header, and removing that object from the cache gives "unknown object".
+6. **Fit the orbit.** Done when the distance is within 100 km of the header orbit, where there is
+   one, and on made-up orbits the true distance falls within twice the plus or minus about 95
+   times in 100.
+7. **Mock images, screenshots and README.** Done when the documentation shows mocks only.
+
+Before step 7, check what the licence of the YOLOv7 code (GPL-3.0) and your permission for the
+training images allow you to publish.
+
+## Later
+
+- A 4th and later images (needs real groups with more than 3).
+- An uncertainty cloud.
+- Several objects in one image.
+- Windows and Linux. The libraries support them, but nothing has been built there.
+
+## Not doing
+
+- The Gauss method. No free orbit can fix the distance from images this close together.
+- Removing stars in the app.
+- A command-line tool.
+
+## Limits
+
+- The circle assumption gives wrong answers for stretched orbits, and the fit can still look good.
+- The method is only checked on high orbits.
+- The plus or minus covers pixel noise only, not clock or camera errors.

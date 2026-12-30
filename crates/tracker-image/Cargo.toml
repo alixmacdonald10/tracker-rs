@@ -1,0 +1,10 @@
+[package]
+name = "tracker-image"
+description = "Read FITS images and find streaks."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
