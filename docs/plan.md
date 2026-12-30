@@ -83,6 +83,8 @@ All names and numbers are made up.
 - Read site, start time and exposure from the header. Use `DATE-OBS` where a header has two
   times. Headers use two styles of site keywords.
 - Read 16-bit pixels as unsigned. The old Python code got this wrong.
+- Reject a header that the Python reference could read in another way: distortion terms on a
+  plain tangent plane, or a reference point at or past the north pole.
 - Some images store a header orbit. Use it only to check answers. Never use it, or the object
   name, to find, group or identify.
 
@@ -159,7 +161,8 @@ These built together on macOS, and their numbers matched a Python reference:
 - `gpui_platform` `=0.3.0`, with features `runtime_shaders` (no full Xcode needed) and
   `font-kit` (without it there is no text)
 - `gpui-component` `=1.2.0`, which pins the same `gpui`
-- `fitsrs` `0.4`, which does not apply the unsigned pixel offset: add 32768 to 16-bit values
+- `fitsrs` `0.4`, which does not apply the unsigned pixel offset: add 32768 to 16-bit values.
+  It panics on some damaged headers, so the reader catches that panic.
 - `satkit` `0.26` with no default features, for orbit prediction and coordinate frames
 
 Also in use: `thiserror`, and for tests `rstest`, `proptest`, `serde` and `serde_json`.
@@ -183,6 +186,8 @@ boxes as the original. It is kept outside this repository.
 - A script writes the answers from the Python prototype into the local data folder.
 - Orbit maths tests use made-up positions, because only those have an exact answer.
 - Checks: `cargo fmt`, `cargo clippy`, `cargo audit`, `cargo test`.
+- CI runs on Linux, because GitHub had no free macOS runner. It goes back to macOS when the app
+  has a window.
 
 ## Build order
 
@@ -221,4 +226,5 @@ training images allow you to publish.
 
 - The circle assumption gives wrong answers for stretched orbits, and the fit can still look good.
 - The method is only checked on high orbits.
+- A FITS header has no size limit. A very large damaged header is read in full and then rejected.
 - The plus or minus covers pixel noise only, not clock or camera errors.

@@ -3,6 +3,7 @@ use std::{
     fs::File,
     io::{BufRead, BufReader, Seek},
     ops::RangeInclusive,
+    panic::{self, AssertUnwindSafe},
     path::Path,
 };
 
@@ -76,7 +77,11 @@ impl Image {
     /// Returns an [`ImageError`] when the data is not a supported image.
     pub fn read(reader: impl BufRead + Seek + Debug) -> Result<Self, ImageError> {
         let mut file = Fits::from_reader(reader);
-        let hdu = match file.next() {
+        // The FITS library panics on some damaged headers, such as one with a lone quote.
+        // The reader is not used again after a panic.
+        let first = panic::catch_unwind(AssertUnwindSafe(|| file.next()))
+            .map_err(|_| ImageError::NotFits(None))?;
+        let hdu = match first {
             Some(Ok(HDU::Primary(hdu))) => hdu,
             Some(Err(cause)) => return Err(ImageError::NotFits(Some(cause))),
             _ => return Err(ImageError::NotFits(None)),

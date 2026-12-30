@@ -8,10 +8,5 @@ edition = "2024"
 rust-version = "1.101"
 license = "MIT OR Apache-2.0"
 
-# fitsrs multiplies the axis sizes in a header unchecked, so a bad file panics a debug build.
-# Let it wrap, as in a release build. The size check in tracker-image then rejects the file.
-[profile.dev.package.fitsrs]
-overflow-checks = false
-
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }

@@ -57,6 +57,12 @@ impl Header {
         self
     }
 
+    /// Adds a card exactly as written, for the cards that have no `= ` part.
+    fn raw(mut self, card: &str) -> Self {
+        self.0.push((card.to_owned(), String::new()));
+        self
+    }
+
     fn remove(mut self, key: &str) -> Self {
         self.0.retain(|(k, _)| k != key);
         self
@@ -65,7 +71,9 @@ impl Header {
     fn file(&self, pixels: &[u16]) -> Vec<u8> {
         let mut bytes = Vec::new();
         for (key, value) in &self.0 {
-            let card = if value.starts_with('\'') {
+            let card = if value.is_empty() {
+                key.clone()
+            } else if value.starts_with('\'') {
                 format!("{key:<8}= {value:<20}")
             } else {
                 format!("{key:<8}= {value:>20}")
@@ -167,9 +175,19 @@ fn reads_the_other_site_keywords_and_wraps_an_east_longitude() {
 // The header library rejects these two itself.
 #[case::negative_width(Header::valid().set("NAXIS1", "-3"), ErrorCode::NotFits)]
 #[case::no_height(Header::valid().remove("NAXIS2"), ErrorCode::NotFits)]
-#[case::sides_that_overflow_when_multiplied(
-    Header::valid().set("NAXIS1", "999999999999999999").set("NAXIS2", "999999999999999999"),
-    ErrorCode::UnsupportedPixels
+#[case::lone_quote(Header::valid().set("OBJECT", "'"), ErrorCode::NotFits)]
+#[case::lone_quote_on_a_continued_card(Header::valid().raw("CONTINUE  '"), ErrorCode::NotFits)]
+#[case::latitude_past_the_other_pole(Header::valid().set("OBSLAT", "'-90.5'"), ErrorCode::BadKeyword)]
+#[case::longitude_past_a_turn_west(Header::valid().set("OBSLON", "'-360.5'"), ErrorCode::BadKeyword)]
+#[case::altitude_just_too_high(Header::valid().set("OBSALT", "'10000.5'"), ErrorCode::BadKeyword)]
+#[case::altitude_just_too_low(Header::valid().set("OBSALT", "'-500.5'"), ErrorCode::BadKeyword)]
+#[case::exposure_over_a_day(Header::valid().set("EXPTIME", "86400.5"), ErrorCode::BadKeyword)]
+#[case::declination_past_the_north_pole(Header::valid().set("CRVAL2", "95.0"), ErrorCode::BadKeyword)]
+#[case::declination_past_the_south_pole(Header::valid().set("CRVAL2", "-90.5"), ErrorCode::BadKeyword)]
+#[case::declination_at_the_north_pole(Header::valid().set("CRVAL2", "90.0"), ErrorCode::BadKeyword)]
+#[case::distortion_on_a_plain_tangent_plane(
+    Header::valid().set("PV1_7", "0.5"),
+    ErrorCode::UnsupportedProjection
 )]
 #[case::sine_projection(Header::valid().set("CTYPE1", "'RA---SIN'"), ErrorCode::UnsupportedProjection)]
 #[case::mixed_projections(Header::valid().set("CTYPE2", "'DEC--TPV'"), ErrorCode::UnsupportedProjection)]
@@ -184,6 +202,57 @@ fn rejects_a_bad_header(#[case] header: Header, #[case] code: ErrorCode) {
     let result = read(&header);
 
     assert_eq!(result.map(|_| ()).map_err(|error| error.code()), Err(code));
+}
+
+/// A debug build panics in the FITS library here, and a release build wraps around.
+#[test]
+fn rejects_sides_that_overflow_when_multiplied() {
+    let header = Header::valid()
+        .set("NAXIS1", "999999999999999999")
+        .set("NAXIS2", "999999999999999999");
+
+    let code = read(&header).map(|_| ()).map_err(|error| error.code());
+
+    assert!(
+        matches!(code, Err(ErrorCode::NotFits | ErrorCode::UnsupportedPixels)),
+        "{code:?}"
+    );
+}
+
+#[rstest]
+#[case::latitude_at_the_north_pole(Header::valid().set("OBSLAT", "'90'"))]
+#[case::latitude_at_the_south_pole(Header::valid().set("OBSLAT", "'-90'"))]
+#[case::longitude_a_full_turn_east(Header::valid().set("OBSLON", "'360'"))]
+#[case::longitude_a_full_turn_west(Header::valid().set("OBSLON", "'-360'"))]
+#[case::lowest_altitude(Header::valid().set("OBSALT", "'-500'"))]
+#[case::highest_altitude(Header::valid().set("OBSALT", "'10000'"))]
+#[case::exposure_of_a_day(Header::valid().set("EXPTIME", "86400.0"))]
+#[case::short_exposure(Header::valid().set("EXPTIME", "0.001"))]
+#[case::no_scale_card(Header::valid().remove("BSCALE"))]
+#[case::default_pole_written_out(Header::valid().set("LONPOLE", "180.0"))]
+#[case::zero_high_order_terms(
+    Header::valid().set("CTYPE1", "'RA---TPV'").set("CTYPE2", "'DEC--TPV'").set("PV1_11", "0.0").set("PV2_39", "0.0")
+)]
+fn accepts_a_value_at_its_limit(#[case] header: Header) {
+    image(&header);
+}
+
+#[rstest]
+#[case::narrowest(1)]
+#[case::widest(8192)]
+fn accepts_a_side_at_its_limit(#[case] width: usize) {
+    let header = Header::valid()
+        .set("NAXIS1", width.to_string())
+        .set("NAXIS2", "1");
+
+    let result = Image::read(Cursor::new(header.file(&vec![7; width])));
+
+    assert_eq!(
+        result
+            .map(|image| image.width)
+            .map_err(|error| error.code()),
+        Ok(width)
+    );
 }
 
 #[rstest]
@@ -219,7 +288,15 @@ fn tan_rotated_near_ra_zero() -> Header {
         .set("CD2_2", "0.0009")
 }
 
+/// Every distortion term of both axes, all different, so that a swapped term shows.
 fn tpv_with_distortion() -> Header {
+    let first = [
+        "0.001", "1.002", "0.003", "0.004", "0.02", "-0.03", "0.04", "0.5", "-0.4", "0.3", "-0.2",
+    ];
+    let second = [
+        "-0.002", "0.998", "-0.001", "0.002", "-0.015", "0.01", "0.025", "-0.35", "0.45", "-0.25",
+        "0.3",
+    ];
     let cards = [
         ("CTYPE1", "'RA---TPV'"),
         ("CTYPE2", "'DEC--TPV'"),
@@ -231,22 +308,16 @@ fn tpv_with_distortion() -> Header {
         ("CD1_2", "0.00001"),
         ("CD2_1", "0.00002"),
         ("CD2_2", "0.0005"),
-        ("PV1_0", "0.001"),
-        ("PV1_1", "1.002"),
-        ("PV1_2", "0.003"),
-        ("PV1_3", "0.004"),
-        ("PV1_4", "0.02"),
-        ("PV1_7", "0.5"),
-        ("PV2_0", "-0.002"),
-        ("PV2_1", "0.998"),
-        ("PV2_2", "-0.001"),
-        ("PV2_3", "0.002"),
-        ("PV2_5", "0.01"),
-        ("PV2_10", "0.3"),
     ];
-    cards.iter().fold(Header::valid(), |header, (key, value)| {
+    let header = cards.iter().fold(Header::valid(), |header, (key, value)| {
         header.set(key, *value)
-    })
+    });
+    let terms = first.iter().enumerate().map(|term| (1, term));
+    terms
+        .chain(second.iter().enumerate().map(|term| (2, term)))
+        .fold(header, |header, (axis, (index, value))| {
+            header.set(&format!("PV{axis}_{index}"), *value)
+        })
 }
 
 fn tan_near_pole() -> Header {
@@ -272,12 +343,14 @@ fn a_right_ascension_just_below_zero_does_not_become_360() {
 #[case(tan_rotated_near_ra_zero(), (99.5, 199.25), (0.05, 35.0))]
 #[case(tan_rotated_near_ra_zero(), (1000.0, 50.0), (359.115_453_846_621, 35.042_191_831_374))]
 #[case(tan_rotated_near_ra_zero(), (-20.0, 400.0), (0.240_591_660_044, 35.156_625_374_305))]
-#[case(tpv_with_distortion(), (0.0, 0.0), (210.268_280_675_073, -12.762_527_436_545))]
+#[case(tpv_with_distortion(), (0.0, 0.0), (210.289_318_951_369, -12.743_310_569_047))]
 #[case(tpv_with_distortion(), (511.0, 511.0), (210.001_024_287_441, -12.501_999_998_064))]
-#[case(tpv_with_distortion(), (1023.0, 0.0), (209.725_769_662_142, -12.750_349_261_490))]
-#[case(tpv_with_distortion(), (700.0, 900.0), (209.909_387_152_286, -12.303_978_629_886))]
+#[case(tpv_with_distortion(), (1023.0, 0.0), (209.731_321_679_488, -12.747_276_815_006))]
+#[case(tpv_with_distortion(), (700.0, 900.0), (209.908_190_545_374, -12.309_101_044_455))]
 #[case(tan_near_pole(), (0.0, 0.0), (120.0, 88.0))]
 #[case(tan_near_pole(), (300.0, 400.0), (356.336_789_136_730, 86.406_866_706_312))]
+#[case(tan_near_pole().set("CRVAL2", "-90.0"), (300.0, 400.0), (83.130_102_354_156, -85.012_634_711_245))]
+#[case(tan_near_pole().set("CRVAL2", "89.999999"), (300.0, 400.0), (336.869_904_521_339, 85.012_635_511_245))]
 fn maps_a_pixel_to_the_sky_as_astropy_does(
     #[case] header: Header,
     #[case] pixel: (f64, f64),
