@@ -6,7 +6,8 @@ on:
 
 jobs:
   check:
-    runs-on: macos-latest
+    # Linux, because GitHub had no free macOS runner. Go back to macOS when the app has a window.
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
