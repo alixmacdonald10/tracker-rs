@@ -198,6 +198,22 @@ fn reads_the_other_site_keywords_and_wraps_an_east_longitude() {
 )]
 #[case::no_reference_value(Header::valid().remove("CRVAL1"), ErrorCode::MissingKeyword)]
 #[case::no_matrix(Header::valid().remove("CD1_1").remove("CD2_2"), ErrorCode::MissingKeyword)]
+#[case::second_axis_distortion_on_a_plain_tangent_plane(
+    Header::valid().set("PV2_0", "0.5"),
+    ErrorCode::UnsupportedProjection
+)]
+#[case::last_distortion_term_on_a_plain_tangent_plane(
+    Header::valid().set("PV2_39", "0.0"),
+    ErrorCode::UnsupportedProjection
+)]
+#[case::distortion_term_that_is_text(
+    Header::valid().set("CTYPE1", "'RA---TPV'").set("CTYPE2", "'DEC--TPV'").set("PV1_4", "'abc'"),
+    ErrorCode::UnsupportedProjection
+)]
+#[case::matrix_that_flattens_the_image(
+    Header::valid().set("CD1_1", "0.001").set("CD1_2", "0.001").set("CD2_1", "0.001").set("CD2_2", "0.001"),
+    ErrorCode::MissingKeyword
+)]
 fn rejects_a_bad_header(#[case] header: Header, #[case] code: ErrorCode) {
     let result = read(&header);
 
@@ -219,6 +235,42 @@ fn rejects_sides_that_overflow_when_multiplied() {
     );
 }
 
+/// The Python reference reads these cards, and gives another sky position than this mapping.
+#[rstest]
+#[case::sip_first_axis("A_ORDER", "3")]
+#[case::sip_second_axis("B_ORDER", "3")]
+#[case::pc_1_1("PC1_1", "1.0")]
+#[case::pc_1_2("PC1_2", "0.1")]
+#[case::pc_2_1("PC2_1", "0.1")]
+#[case::pc_2_2("PC2_2", "1.0")]
+#[case::lookup_first_axis("CPDIS1", "'TPD'")]
+#[case::lookup_second_axis("CPDIS2", "'TPD'")]
+#[case::sequent_first_axis("CQDIS1", "'TPD'")]
+#[case::sequent_second_axis("CQDIS2", "'TPD'")]
+#[case::detector_first_axis("D2IMDIS1", "'Lookup'")]
+#[case::detector_second_axis("D2IMDIS2", "'Lookup'")]
+fn rejects_a_card_that_would_move_the_sky(#[case] key: &str, #[case] value: &str) {
+    let result = read(&Header::valid().set(key, value));
+
+    assert_eq!(
+        result.map(|_| ()).map_err(|error| error.code()),
+        Err(ErrorCode::UnsupportedProjection)
+    );
+}
+
+#[rstest]
+#[case::first_axis("CUNIT1", "'arcsec'")]
+#[case::second_axis("CUNIT2", "'arcmin'")]
+#[case::not_text("CUNIT1", "1")]
+fn rejects_angles_that_are_not_in_degrees(#[case] key: &str, #[case] value: &str) {
+    let result = read(&Header::valid().set(key, value));
+
+    assert_eq!(
+        result.map(|_| ()).map_err(|error| error.code()),
+        Err(ErrorCode::BadKeyword)
+    );
+}
+
 #[rstest]
 #[case::latitude_at_the_north_pole(Header::valid().set("OBSLAT", "'90'"))]
 #[case::latitude_at_the_south_pole(Header::valid().set("OBSLAT", "'-90'"))]
@@ -229,6 +281,12 @@ fn rejects_sides_that_overflow_when_multiplied() {
 #[case::exposure_of_a_day(Header::valid().set("EXPTIME", "86400.0"))]
 #[case::short_exposure(Header::valid().set("EXPTIME", "0.001"))]
 #[case::no_scale_card(Header::valid().remove("BSCALE"))]
+#[case::angles_in_degrees(Header::valid().set("CUNIT1", "'deg'").set("CUNIT2", "'deg     '"))]
+// The Python reference ignores SIP cards on a TPV header.
+#[case::sip_on_a_tpv_header(
+    Header::valid().set("CTYPE1", "'RA---TPV'").set("CTYPE2", "'DEC--TPV'").set("A_ORDER", "3").set("B_ORDER", "3")
+)]
+#[case::quoted_number_with_a_leading_space(Header::valid().set("OBSLAT", "'  10.5'"))]
 #[case::default_pole_written_out(Header::valid().set("LONPOLE", "180.0"))]
 #[case::zero_high_order_terms(
     Header::valid().set("CTYPE1", "'RA---TPV'").set("CTYPE2", "'DEC--TPV'").set("PV1_11", "0.0").set("PV2_39", "0.0")
