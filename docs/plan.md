@@ -139,6 +139,13 @@ All names and numbers are made up.
   31% at 0.6, and the fit still looked good.
 - GPUI has no 3D. Project the points to 2D and draw lines and dots. Coastlines come from
   Natural Earth (public domain).
+- The globe does not turn with the Earth: an orbit is a still ring, and the Earth turns under it.
+- Drag turns the globe and scroll zooms. At the least zoom the whole orbit is in view, so the
+  Earth is small for a high orbit.
+- The time slider goes 24 hours each way from the start of the shown group. Play moves 1 hour of
+  orbit time each second and stops at the end. Another group puts the time back to its start.
+- Until there is a catalogue orbit or a fitted orbit, the app draws a made-up **sample orbit**
+  and says so.
 - Run the analysis on GPUI's background executor.
 
 ## Settings
@@ -183,6 +190,8 @@ Write these ourselves:
 - **Pixel to sky conversion.** The images use two projections, TAN and TPV. No TPV support turned
   up in the `wcs` crate.
 - **The orbit fit solver.** It has 4 unknowns. A small solver on `nalgebra` is enough.
+- **How far the Earth has turned.** The `satkit` function reads and makes files for a correction
+  that the globe cannot show.
 
 The model is the thesis YOLOv7 model, converted to ONNX once. The converted model gives the same
 boxes as the original. It is kept outside this repository.

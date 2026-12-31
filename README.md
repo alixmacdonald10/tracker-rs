@@ -2,14 +2,26 @@
 
 Find satellites in telescope images, name them from a catalogue and draw their orbits.
 
-**Status:** the window opens a folder, groups the images and shows them. It does not analyse them
-yet. See [the plan](docs/plan.md). It is built and tried only on macOS.
+**Status:** the window opens a folder, groups the images and shows them beside a globe. It does
+not analyse them yet, so the orbit on the globe is a made-up sample. See
+[the plan](docs/plan.md). It is built and tried only on macOS.
 
 ## Use
 
 Start the app and press **Open folder** (⌘O). It reads every `.fit`, `.fits` and `.fts` file in
 the folder and its subfolders. It does not follow linked folders. Choose a group with ↑ and ↓,
 and an image with ← and →.
+
+On the globe, drag to turn and scroll to zoom. The slider moves the time up to 24 hours each way
+from the start of the chosen group.
+
+| Key | Action |
+|-----|--------|
+| Space | Play or pause |
+| `,` and `.` | Back or on by 10 minutes |
+| `0` | Back to the time of the images |
+| Shift with an arrow | Turn the globe |
+| `=` and `-` | Zoom in or out |
 
 ## What the images must have
 
@@ -48,4 +60,5 @@ The app needs a [Space-Track](https://www.space-track.org) account. It reads the
 
 ## Licence
 
-MIT or Apache-2.0, at your choice.
+MIT or Apache-2.0, at your choice. The coastlines are from
+[Natural Earth](https://www.naturalearthdata.com), which is in the public domain.
