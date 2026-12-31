@@ -4,7 +4,7 @@
 # ///
 """Writes the answers from astropy that the local image test compares with.
 
-Usage: uv run tools/reference.py <image folder> <output folder>
+Usage: uv run --locked --script tools/reference.py <image folder> <output folder>
 
 The output comes from the real images, so it must stay outside this repository.
 """

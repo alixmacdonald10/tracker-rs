@@ -121,8 +121,15 @@ fn refuse_other_readings(header: &FitsHeader, distorted: bool) -> Result<(), Ima
     if UNREAD_CARDS.iter().any(|card| header.get(card).is_some()) {
         return Err(ImageError::UnsupportedProjection);
     }
-    // On a plain tangent plane astropy applies SIP cards, and in some cases `PV` cards.
-    if !distorted {
+    if distorted {
+        // astropy takes an absent straight-line term as 0, and the TPV mapping here takes 1.
+        for term in ["PV1_1", "PV2_1"] {
+            if header.get(term).is_none() {
+                return Err(ImageError::MissingKeyword(term));
+            }
+        }
+    } else {
+        // On a plain tangent plane astropy applies SIP cards, and in some cases `PV` cards.
         let sip = ["A_ORDER", "B_ORDER"]
             .iter()
             .any(|card| header.get(card).is_some());
