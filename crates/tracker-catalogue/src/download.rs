@@ -1,6 +1,6 @@
 //! Gets the records of a day from Space-Track, with one request that logs in and asks.
 
-use std::{path::Path, time::Duration};
+use std::{io::Read, path::Path, time::Duration};
 
 use secrecy::{ExposeSecret, SecretString};
 
@@ -17,6 +17,9 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const TOTAL_TIMEOUT: Duration = Duration::from_secs(120);
 /// Elements are taken from this many days before and after the day of the images.
 const DAYS_EACH_SIDE: f64 = 5.0;
+/// The most of the reply to a refusal that is read, and the most of it that is shown.
+const MOST_READ_OF_A_REFUSAL: u64 = 4 * 1024;
+const MOST_SHOWN_OF_A_REFUSAL: usize = 300;
 
 /// The login of a Space-Track account. Its debug text holds neither part.
 #[derive(Debug)]
@@ -84,6 +87,8 @@ impl Service {
             // The password goes to this address and no other.
             .max_redirects(0)
             .https_only(self.https_only)
+            // The reply to a refusal says why, so it is read like any other.
+            .http_status_as_error(false)
             .build()
             .into();
         let mut reply = agent
@@ -94,8 +99,13 @@ impl Service {
                 ("query", query.as_str()),
             ])
             .map_err(failed)?;
-        if reply.status() != 200 {
-            return Err(CatalogueError::Status(reply.status().as_u16()));
+        match reply.status().as_u16() {
+            200 => {}
+            401 => return Err(CatalogueError::LoginRefused),
+            status => {
+                let reply = refusal(reply.body_mut().as_reader(), login);
+                return Err(CatalogueError::Status { status, reply });
+            }
         }
         let text = reply
             .body_mut()
@@ -109,11 +119,33 @@ impl Service {
 
 fn failed(cause: ureq::Error) -> CatalogueError {
     match cause {
-        ureq::Error::StatusCode(401) => CatalogueError::LoginRefused,
-        ureq::Error::StatusCode(status) => CatalogueError::Status(status),
         ureq::Error::BodyExceedsLimit(_) => CatalogueError::BadReply,
         other => CatalogueError::Request(Box::new(other)),
     }
+}
+
+/// The start of what Space-Track says with a refusal, as one line that holds no login.
+fn refusal(body: impl Read, login: &Login) -> String {
+    let mut bytes = Vec::new();
+    // What arrived is worth showing, even when the rest did not.
+    let _ = body.take(MOST_READ_OF_A_REFUSAL).read_to_end(&mut bytes);
+    let mut text = String::from_utf8_lossy(&bytes).into_owned();
+    // A reply that sends the form back holds the password with its escapes.
+    if text.contains("password=") {
+        return String::new();
+    }
+    for secret in [&login.user, &login.password] {
+        text = text.replace(secret.expose_secret(), "[hidden]");
+    }
+    let words: Vec<&str> = text
+        .split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|word| !word.is_empty())
+        .collect();
+    words
+        .join(" ")
+        .chars()
+        .take(MOST_SHOWN_OF_A_REFUSAL)
+        .collect()
 }
 
 /// The reply, when it holds element sets.
@@ -313,6 +345,41 @@ mod tests {
     }
 
     #[rstest]
+    #[case::the_reason(
+        "400 Bad Request",
+        r#"{"error":"made up reason"}"#.to_owned(),
+        r#"{"error":"made up reason"}"#.to_owned()
+    )]
+    #[case::as_one_line("500 Internal Server Error", "a\r\n\t b\u{7}c\n".to_owned(), "a b c".to_owned())]
+    #[case::only_the_start("400 Bad Request", "é".repeat(400), "é".repeat(300))]
+    #[case::with_no_login(
+        "400 Bad Request",
+        format!("no {USER} with {PASSWORD}."),
+        "no [hidden] with [hidden].".to_owned()
+    )]
+    #[case::not_the_form_sent_back(
+        "400 Bad Request",
+        "bad form: identity=someone&password=made%26up".to_owned(),
+        String::new()
+    )]
+    #[case::nothing("400 Bad Request", String::new(), String::new())]
+    #[case::only_so_much_is_read("400 Bad Request", " ".repeat(4096) + "x", String::new())]
+    fn keeps_what_space_track_says_about_a_refusal(
+        #[case] status: &str,
+        #[case] body: String,
+        #[case] kept: String,
+    ) {
+        let fake = serve(reply(status, &body));
+
+        let error = fake.service.ask(&login(), day()).unwrap_err();
+
+        let CatalogueError::Status { reply, .. } = error else {
+            panic!("{error:?}");
+        };
+        assert_eq!(reply, kept);
+    }
+
+    #[rstest]
     #[case::records("200 OK", records(), Some(1))]
     #[case::a_refused_login("200 OK", "{\"Login\":\"Failed\"}".to_owned(), None)]
     fn saves_only_records(
@@ -342,7 +409,10 @@ mod tests {
 
         let error = fake.service.ask(&login(), day()).unwrap_err();
 
-        assert!(matches!(error, CatalogueError::Status(307)), "{error:?}");
+        assert!(
+            matches!(error, CatalogueError::Status { status: 307, .. }),
+            "{error:?}"
+        );
         assert!(other.asked.try_recv().is_err());
     }
 

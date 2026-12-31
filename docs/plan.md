@@ -60,7 +60,8 @@ When something goes wrong, the app says what:
 - **No match:** "unknown object", with our orbit only.
 - **No catalogue for that date:** offer to download it.
 - **A saved catalogue that cannot be used:** say which file, and offer to download it again.
-- **A download that fails:** say why. There is no automatic retry, so press the button again.
+- **A download that fails:** say why, with what Space-Track says about a refusal. It is also
+  printed in the terminal, to copy. There is no automatic retry, so press the button again.
 
 ## Wireframe
 
