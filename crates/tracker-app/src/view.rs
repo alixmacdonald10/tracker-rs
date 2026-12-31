@@ -34,6 +34,8 @@ actions!(
 const NO_SKY: &str = "no sky coordinates in the header (plate-solve the image first)";
 /// The fewest images that an analysis can use.
 const FEWEST_IMAGES: usize = 3;
+/// About three rows of image tabs. More rows scroll, so that the picture keeps its space.
+const TABS_MAX_HEIGHT: f32 = 92.0;
 
 const BACKGROUND: u32 = 0x0010_1418;
 const PANEL: u32 = 0x0018_1e24;
@@ -74,6 +76,8 @@ pub struct Tracker {
     pictures: HashMap<usize, Picture>,
     /// Keeps the shown group in sight in a long list.
     group_list: ScrollHandle,
+    /// Keeps the shown tab in sight in a large group.
+    tab_list: ScrollHandle,
     /// The folder read in progress. A new one stops the old one.
     reading: Task<()>,
 }
@@ -88,6 +92,7 @@ impl Tracker {
             shown: Shown::default(),
             pictures: HashMap::new(),
             group_list: ScrollHandle::new(),
+            tab_list: ScrollHandle::new(),
             reading: Task::ready(()),
         }
     }
@@ -98,6 +103,7 @@ impl Tracker {
         self.state = State::Reading;
         self.shown = Shown::default();
         self.group_list.scroll_to_item(0);
+        self.tab_list.scroll_to_item(0);
         let read = cx.background_executor().spawn({
             let path = path.clone();
             async move { open_folder(&path) }
@@ -167,6 +173,7 @@ impl Tracker {
             self.group_list.scroll_to_item(shown.group);
         }
         self.shown = shown;
+        self.tab_list.scroll_to_item(shown.image);
         self.load_shown(cx);
         cx.notify();
     }
@@ -256,13 +263,8 @@ impl Tracker {
         let rows = self.groups().iter().enumerate().map(|(index, group)| {
             let count = group.len();
             let plural = if count == 1 { "" } else { "s" };
-            div()
-                .id(("group", index))
-                .px_2()
-                .py_1()
-                .cursor_pointer()
-                .when(index == self.shown.group, |row| row.bg(rgb(SELECTED)))
-                .hover(|row| row.bg(rgb(HOVER)))
+            let row = div().id(("group", index)).px_2().py_1();
+            selectable(row, index == self.shown.group)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     let shown = Shown {
                         group: index,
@@ -356,12 +358,23 @@ impl Tracker {
             .child(
                 div()
                     .flex()
-                    .flex_wrap()
-                    .items_center()
+                    .flex_none()
                     .gap_1()
                     .p_2()
-                    .child(div().pr_2().text_color(rgb(MUTED)).child("IMAGE"))
-                    .children(tabs),
+                    .child(div().pr_2().py_1().text_color(rgb(MUTED)).child("IMAGE"))
+                    .child(
+                        div()
+                            .id("tabs")
+                            .flex()
+                            .flex_wrap()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_1()
+                            .max_h(px(TABS_MAX_HEIGHT))
+                            .overflow_y_scroll()
+                            .track_scroll(&self.tab_list)
+                            .children(tabs),
+                    ),
             )
             .child(div().relative().flex_1().min_h_0().mx_2().child(picture))
             .child(div().p_2().truncate().text_color(rgb(MUTED)).child(caption))
@@ -435,17 +448,24 @@ fn button(
     label: impl Into<SharedString>,
     selected: bool,
 ) -> Stateful<Div> {
-    div()
+    let button = div()
         .id(id)
         .px_2()
         .py_1()
         .rounded_md()
         .border_1()
-        .border_color(rgb(LINE))
-        .cursor_pointer()
-        .when(selected, |button| button.bg(rgb(SELECTED)))
-        .hover(|button| button.bg(rgb(HOVER)))
-        .child(label.into())
+        .border_color(rgb(LINE));
+    selectable(button, selected).child(label.into())
+}
+
+/// Colours `element` as selected, or else gives it a hover colour. A selected element has no
+/// hover colour, because that would replace the colour of the selection.
+fn selectable(element: Stateful<Div>, selected: bool) -> Stateful<Div> {
+    element.cursor_pointer().when_else(
+        selected,
+        |element| element.bg(rgb(SELECTED)),
+        |element| element.hover(|style| style.bg(rgb(HOVER))),
+    )
 }
 
 /// A line of text in the middle of the space it is given.

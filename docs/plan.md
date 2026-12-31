@@ -33,7 +33,8 @@ The app says which one is missing where it can tell. The README lists all four.
    as not read. Images are in one group when:
    - the sites are within 0.01 degrees of latitude and longitude,
    - the image centres are no more than half the field of view apart, and
-   - the pause from the end of one exposure to the start of the next is at most 60 seconds, and
+   - the pause from the end of one exposure to the start of the next is at most 60 seconds. It can
+     be 1 second below zero, because header times are rounded, and
    - the next image starts later than the one before it, so a copy of a file does not join it.
 2. Pick a group and press Analyse. It needs at least 3 images. A bigger group uses 3 and says so.
 3. See the streaks, the candidates and the globe. Each image shows the model's box and

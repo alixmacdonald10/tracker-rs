@@ -253,6 +253,55 @@ mod tests {
     }
 
     #[test]
+    fn a_long_run_stays_one_group() {
+        // The last image is more than a minute after the first one.
+        let run = vec![taken("a", 0), taken("b", 50), taken("c", 100)];
+
+        assert_eq!(group(run).len(), 1);
+    }
+
+    #[test]
+    fn the_pause_uses_the_exposure_of_the_earlier_image() {
+        let mut a = taken("a", 0);
+        a.exposure_s = 30.0;
+        let mut b = taken("b", 80);
+        b.exposure_s = 5.0;
+
+        assert_eq!(group(vec![a, b]).len(), 1);
+    }
+
+    #[test]
+    fn the_smaller_field_of_the_earlier_image_decides() {
+        let mut a = taken("a", 0);
+        a.field_deg = 0.5;
+        let mut b = taken("b", 15);
+        b.centre.dec_deg += 0.3;
+
+        assert_eq!(group(vec![a, b]).len(), 2);
+    }
+
+    #[test]
+    fn the_nearest_group_is_judged_by_its_last_image() {
+        let pointing = |name, second, ra_deg| {
+            let mut image = taken(name, second);
+            image.centre.ra_deg = ra_deg;
+            image
+        };
+        let images = vec![
+            pointing("x1", 0, 150.0),
+            pointing("y1", 1, 150.9),
+            pointing("x2", 15, 150.4),
+            // Nearer to `x2` than to `y1`, and nearer to `y1` than to `x1`.
+            pointing("next", 30, 150.6),
+        ];
+
+        assert_eq!(
+            names(&group(images)),
+            [vec!["x1", "x2", "next"], vec!["y1"]]
+        );
+    }
+
+    #[test]
     fn no_images_make_no_groups() {
         assert!(group(Vec::new()).is_empty());
     }
