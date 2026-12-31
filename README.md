@@ -12,14 +12,15 @@ Start the app and press **Open folder** (⌘O). It reads every `.fit`, `.fits` a
 the folder and its subfolders. It does not follow linked folders. Choose a group with ↑ and ↓,
 and an image with ← and →.
 
-Press **Analyse** (A) to find the streaks of a group. Each image then shows the box of the model
-with its confidence, and the measured streak.
+Press **Analyse** (A) to find the streaks of a group. The app measures its first, middle and last
+image. Each of those then shows the box of the model with its confidence, and the measured streak.
 
 The app then looks for the streaks in the [catalogue](#catalogue) records of that day. The list
 under the picture holds the objects within a degree of the streaks. The **match** is the nearest
 one that is within the limits of position and motion. With no match, the object is unknown. For a
-match, the globe shows its catalogue orbit, and each image shows where the catalogue puts it at
-the start and the end of the exposure. Until then the globe shows a made-up sample orbit.
+match, the globe shows its catalogue orbit, and every image of the group shows where the
+catalogue puts it at the start and the end of the exposure. Until then the globe shows a made-up
+sample orbit.
 
 On the globe, drag to turn and scroll to zoom. The slider moves the time up to 24 hours each way
 from the start of the chosen group.
@@ -101,10 +102,10 @@ folder for them, set `TRACKER_REFERENCE`.
 
 The app needs a [Space-Track](https://www.space-track.org) account to download records. It reads
 the login from `SPACETRACK_USER` and `SPACETRACK_PASSWORD`, so set them in the terminal that
-starts the app. Typing them this way keeps the password out of your shell history:
+starts the app. In zsh, typing them this way keeps the password out of your shell history:
 
 ```bash
-read -r "SPACETRACK_USER?User: " && read -rs "SPACETRACK_PASSWORD?Password: "   # zsh
+read -r "SPACETRACK_USER?User: " && read -rs "SPACETRACK_PASSWORD?Password: "
 export SPACETRACK_USER SPACETRACK_PASSWORD
 cargo run -p tracker-app
 ```

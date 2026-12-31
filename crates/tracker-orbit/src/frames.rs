@@ -98,9 +98,23 @@ fn quieten_satkit() {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
     use rstest::rstest;
 
     use super::*;
+
+    proptest! {
+        #[test]
+        fn two_points_of_one_meridian_are_apart_by_their_declinations(
+            ra_deg in 0.0..360.0_f64,
+            a in -90.0..90.0_f64,
+            b in -90.0..90.0_f64,
+        ) {
+            let angle = angle_deg(direction(ra_deg, a), direction(ra_deg, b));
+
+            prop_assert!((angle - (a - b).abs()).abs() < 1e-9, "{angle}");
+        }
+    }
 
     const EQUATOR_KM: f64 = 6_378.137;
 

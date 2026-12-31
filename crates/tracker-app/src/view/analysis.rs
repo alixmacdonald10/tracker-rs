@@ -3,7 +3,7 @@
 use std::{error::Error, path::Path};
 
 use gpui::{Context, Div, Task, div, prelude::*, rgb};
-use tracker_session::{Analysis, Settings, analyse, identify, images_used};
+use tracker_session::{Analysis, Measured, Settings, analyse, identify, images_used, place};
 
 use super::{
     MUTED, Picture, ToggleBox, ToggleCatalogue, ToggleStreak, Tracker, button,
@@ -174,28 +174,22 @@ impl Tracker {
     /// The marks of the shown image, as far as the switches show them. There is nothing to
     /// draw them on until the picture is ready.
     pub(super) fn marks(&self) -> Option<impl IntoElement> {
-        if !matches!(
-            self.pictures.get(&self.shown.image),
-            Some(Picture::Ready(_))
-        ) {
+        let Some(Picture::Ready { size, shot, .. }) = self.pictures.get(&self.shown.image) else {
             return None;
-        }
-        let image = self
+        };
+        let measured = self
             .shown_analysis()?
             .images
             .iter()
-            .find(|image| image.index == self.shown.image)?;
-        Some(overlay(Overlay {
-            width: image.width,
-            height: image.height,
-            detection: image.detection.filter(|_| self.show_boxes),
-            streak: image.streak.filter(|_| self.show_streaks),
-            catalogue: self
-                .shown_place()
-                .filter(|_| self.show_catalogue)
-                .map(|place| place.ends),
-            filled_in: image.detection.is_none(),
-        }))
+            .find(|image| image.index == self.shown.image);
+        let catalogue = self
+            .shown_match()
+            .filter(|_| self.show_catalogue)
+            .and_then(|found| place(shot, &found.orbit));
+        let mut marks = marks_of(*size, measured, catalogue);
+        marks.detection = marks.detection.filter(|_| self.show_boxes);
+        marks.streak = marks.streak.filter(|_| self.show_streaks);
+        Some(overlay(marks))
     }
 
     /// Whether the analysis of the shown group left out the shown image.
@@ -206,6 +200,24 @@ impl Tracker {
                 .iter()
                 .all(|image| image.index != self.shown.image)
         })
+    }
+}
+
+/// The marks of an image of `size` columns and rows. `measured` is `None` for an image that the
+/// analysis did not use: it has no box and no streak, but the catalogue still places the object.
+fn marks_of(
+    size: [usize; 2],
+    measured: Option<&Measured>,
+    catalogue: Option<[[f64; 2]; 2]>,
+) -> Overlay {
+    let [width, height] = size;
+    Overlay {
+        width,
+        height,
+        detection: measured.and_then(|image| image.detection),
+        streak: measured.and_then(|image| image.streak),
+        catalogue,
+        filled_in: measured.is_some_and(|image| image.detection.is_none()),
     }
 }
 
@@ -272,7 +284,7 @@ pub(super) fn full_text(error: &dyn Error) -> String {
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
-    use tracker_session::{Detection, Measured, Streak};
+    use tracker_session::{Detection, Streak};
 
     use super::*;
 
@@ -296,6 +308,31 @@ mod tests {
             }),
             shot: None,
         }
+    }
+
+    #[test]
+    fn an_image_that_was_not_used_still_shows_the_catalogue_position() {
+        let ends = [[1.0, 2.0], [3.0, 4.0]];
+
+        let marks = marks_of([640, 480], None, Some(ends));
+
+        assert_eq!((marks.width, marks.height), (640, 480));
+        assert_eq!(marks.catalogue, Some(ends));
+        assert!(marks.detection.is_none() && marks.streak.is_none() && !marks.filled_in);
+    }
+
+    #[rstest]
+    #[case::found(true, false)]
+    #[case::filled_in(false, true)]
+    fn a_used_image_shows_what_was_measured(#[case] found: bool, #[case] filled_in: bool) {
+        let measured = image(0, found, true);
+
+        let marks = marks_of([100, 100], Some(&measured), None);
+
+        assert_eq!(marks.detection, measured.detection);
+        assert_eq!(marks.streak, measured.streak);
+        assert_eq!(marks.catalogue, None);
+        assert_eq!(marks.filled_in, filled_in);
     }
 
     #[rstest]

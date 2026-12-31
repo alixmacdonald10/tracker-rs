@@ -146,10 +146,7 @@ mod tests {
     use std::{
         io::{BufRead, BufReader, Read, Write},
         net::TcpListener,
-        sync::{
-            atomic::{AtomicUsize, Ordering},
-            mpsc,
-        },
+        sync::mpsc,
         thread,
     };
 
@@ -157,7 +154,7 @@ mod tests {
     use tracker_orbit::Instant;
 
     use super::*;
-    use crate::{ErrorCode, load, made_up_elements::three_lines};
+    use crate::{ErrorCode, load, made_up_elements::three_lines, temporary_folder::TempFolder};
 
     const USER: &str = "someone@made-up.example";
     /// It holds the characters that would split a form that is joined by hand.
@@ -323,16 +320,13 @@ mod tests {
         #[case] body: String,
         #[case] saved: Option<usize>,
     ) {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let name = format!("tracker-download-{}-{number}", std::process::id());
-        let folder = std::env::temp_dir().join(name);
+        let temporary = TempFolder::new();
+        // It does not exist yet, as on a first download.
+        let folder = temporary.0.join("catalogue");
         let fake = serve(reply(status, &body));
 
         let result = fake.service.download(&login(), day(), &folder);
         let kept = load(&folder, day()).unwrap().map(|objects| objects.len());
-        // Nothing is made for a refused login, so there may be no folder to remove.
-        let _ = std::fs::remove_dir_all(&folder);
 
         assert_eq!(result.is_ok(), saved.is_some(), "{result:?}");
         assert_eq!(kept, saved);

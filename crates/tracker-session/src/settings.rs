@@ -7,7 +7,7 @@ use std::{
 };
 
 use serde::Deserialize;
-use tracker_catalogue::Limits;
+use tracker_catalogue::{Limits, NEAR_ARCMIN};
 
 use crate::SettingsError;
 
@@ -65,7 +65,7 @@ impl Settings {
         };
         for (name, value, most) in [
             ("confidence", settings.confidence, 1.0),
-            ("match_arcmin", settings.match_arcmin, 60.0),
+            ("match_arcmin", settings.match_arcmin, NEAR_ARCMIN),
             ("match_percent", settings.match_percent, 100.0),
         ] {
             // A value that is not a number fails this test too.

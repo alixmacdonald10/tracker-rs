@@ -1,7 +1,7 @@
 //! The candidates of the shown group, and the download of the catalogue records.
 
-use gpui::{Context, Div, Stateful, Task, div, prelude::*, px, rgb};
-use tracker_session::{Candidate, Day, Identification, Login, Place, Search, Settings, download};
+use gpui::{Context, Div, Stateful, Task, div, prelude::*, px, relative, rgb};
+use tracker_session::{Candidate, Day, Identification, Login, Search, Settings, download};
 
 use super::{
     LINE, MUTED, Tracker,
@@ -9,9 +9,9 @@ use super::{
     button, disabled_button,
 };
 
-/// The room for the panel. A longer list scrolls, so that the picture keeps its space.
-const MIN_HEIGHT: f32 = 90.0;
-const MAX_HEIGHT: f32 = 190.0;
+/// The most of the column that the panel takes, so that the picture keeps its space in a window
+/// of any height. A longer list scrolls.
+const MAX_SHARE: f32 = 0.3;
 
 /// What the catalogue says about the streaks of an analysis.
 pub(super) enum Catalogue {
@@ -67,14 +67,6 @@ impl Tracker {
     /// The catalogue object that the streaks of the shown group are of, when one is found.
     pub(super) fn shown_match(&self) -> Option<&Candidate> {
         self.shown_search()?.matched()
-    }
-
-    /// Where the catalogue puts the match on the shown image.
-    pub(super) fn shown_place(&self) -> Option<&Place> {
-        self.shown_search()?
-            .places
-            .iter()
-            .find(|place| place.index == self.shown.image)
     }
 
     /// Downloads the records that the shown group is missing, unless a download runs.
@@ -150,8 +142,8 @@ impl Tracker {
         Some(
             div()
                 .id("candidates")
-                .min_h(px(MIN_HEIGHT))
-                .max_h(px(MAX_HEIGHT))
+                .flex_none()
+                .max_h(relative(MAX_SHARE))
                 .overflow_y_scroll()
                 .p_2()
                 .border_t_1()
@@ -326,7 +318,6 @@ mod tests {
                 motion_percent: 5.0,
             },
             candidates,
-            places: Vec::new(),
         })))
     }
 

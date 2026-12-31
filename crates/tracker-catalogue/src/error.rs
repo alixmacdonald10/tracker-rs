@@ -33,11 +33,11 @@ pub enum CatalogueError {
     LoginRefused,
     #[error("Space-Track has no records around {0}")]
     NoRecords(Day),
-    #[error("the reply from Space-Track holds no element sets")]
+    #[error("the reply from Space-Track is too large or holds no element sets")]
     BadReply,
     #[error("cannot read or write the saved records")]
     Cache(#[from] std::io::Error),
-    #[error("{} holds no element sets: download it again", .0.display())]
+    #[error("{} is too large or holds no element sets: download it again", .0.display())]
     BadCache(PathBuf),
 }
 

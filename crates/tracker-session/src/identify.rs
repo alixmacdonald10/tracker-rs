@@ -6,15 +6,6 @@ use tracker_orbit::{Duration, Instant, Sighting, direction, site_km};
 
 use crate::{Analysis, Settings, Shot};
 
-/// Where the catalogue puts an object on one image: at the start and the end of the exposure.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Place {
-    /// The place of the image in its group, counted from 0.
-    pub index: usize,
-    /// Columns and rows. They can be off the image.
-    pub ends: [[f64; 2]; 2],
-}
-
 /// What the saved records say about the streaks of a group.
 #[derive(Debug)]
 pub struct Search {
@@ -22,8 +13,6 @@ pub struct Search {
     pub limits: Limits,
     /// Those within the limits first, then the nearest.
     pub candidates: Vec<Candidate>,
-    /// Where the match is on each measured image. Empty with no match.
-    pub places: Vec<Place>,
 }
 
 impl Search {
@@ -57,16 +46,30 @@ pub fn identify(analysis: &Analysis, settings: &Settings) -> Option<Identificati
         Err(error) => return Some(Identification::BadCatalogue(day, error)),
     };
     let limits = settings.limits();
-    let mut found = Search {
+    Some(Identification::Searched(Search {
         day,
         limits,
         candidates: search(&objects, &sightings, limits),
-        places: Vec::new(),
+    }))
+}
+
+/// Where `orbit` puts its object on the image of `shot`: columns and rows at the start and the
+/// end of the exposure. They can be off the image. `None` when the elements give no position
+/// then, or the object is not in front of the telescope.
+#[must_use]
+pub fn place(shot: &Shot, orbit: &Orbit) -> Option<[[f64; 2]; 2]> {
+    let observers = [0.0, shot.exposure_s].map(|after| {
+        let time = shot.start + Duration::from_seconds(after);
+        (time, observer(shot, time))
+    });
+    let [start, end] = orbit.seen_from(&observers)?.try_into().ok()?;
+    let pixel = |[x, y, z]: [f64; 3]| {
+        shot.wcs.sky_to_pixel(SkyPosition {
+            ra_deg: y.atan2(x).to_degrees().rem_euclid(360.0),
+            dec_deg: z.atan2(x.hypot(y)).to_degrees(),
+        })
     };
-    if let Some(matched) = found.matched() {
-        found.places = places(analysis, &matched.orbit);
-    }
-    Some(Identification::Searched(found))
+    Some([pixel(start)?, pixel(end)?])
 }
 
 /// Each end of each streak that is on its image, as a direction from the telescope.
@@ -91,32 +94,6 @@ fn sightings(analysis: &Analysis) -> Vec<Sighting> {
     sightings
 }
 
-/// Where `orbit` puts its object on each image of `analysis`.
-fn places(analysis: &Analysis, orbit: &Orbit) -> Vec<Place> {
-    let place = |index, shot: &Shot| {
-        let observers = [0.0, shot.exposure_s].map(|after| {
-            let time = shot.start + Duration::from_seconds(after);
-            (time, observer(shot, time))
-        });
-        let [start, end] = orbit.seen_from(&observers)?.try_into().ok()?;
-        let pixel = |[x, y, z]: [f64; 3]| {
-            shot.wcs.sky_to_pixel(SkyPosition {
-                ra_deg: y.atan2(x).to_degrees().rem_euclid(360.0),
-                dec_deg: z.atan2(x.hypot(y)).to_degrees(),
-            })
-        };
-        Some(Place {
-            index,
-            ends: [pixel(start)?, pixel(end)?],
-        })
-    };
-    analysis
-        .images
-        .iter()
-        .filter_map(|image| place(image.index, image.shot.as_ref()?))
-        .collect()
-}
-
 /// Where the telescope of `shot` is at `time`.
 fn observer(shot: &Shot, time: Instant) -> [f64; 3] {
     let site = shot.site;
@@ -125,19 +102,17 @@ fn observer(shot: &Shot, time: Instant) -> [f64; 3] {
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        fs,
-        io::Cursor,
-        path::PathBuf,
-        sync::atomic::{AtomicUsize, Ordering},
-    };
+    use std::{fs, io::Cursor};
 
     use rstest::rstest;
     use tracker_catalogue::{ErrorCode, read};
     use tracker_image::{Image, Streak};
 
     use super::*;
-    use crate::{Measured, made_up_elements::three_lines, made_up_fits::fits_bytes_at};
+    use crate::{
+        Measured, made_up_elements::three_lines, made_up_fits::fits_bytes_at,
+        temporary_folder::TempFolder,
+    };
 
     /// One turn of the Earth against the stars for each day.
     const HIGH: f64 = 1.002_7;
@@ -145,36 +120,24 @@ mod tests {
     const HEIGHT: usize = 480;
 
     /// A new folder of records that is removed at the end of the test.
-    struct Records(PathBuf);
+    struct Records(TempFolder);
 
     impl Records {
         fn new() -> Self {
-            static NEXT: AtomicUsize = AtomicUsize::new(0);
-            let number = NEXT.fetch_add(1, Ordering::Relaxed);
-            let name = format!("tracker-identify-{}-{number}", std::process::id());
-            let path = std::env::temp_dir().join(name);
-            fs::create_dir_all(&path).unwrap();
-            Self(path)
+            Self(TempFolder::new())
         }
 
         fn with(name: &str, text: &str) -> Self {
             let records = Self::new();
-            fs::write(records.0.join(name), text).unwrap();
+            fs::write(records.0.0.join(name), text).unwrap();
             records
         }
 
         fn settings(&self) -> Settings {
             Settings {
-                catalogue: self.0.clone(),
+                catalogue: self.0.0.clone(),
                 ..Settings::default()
             }
-        }
-    }
-
-    impl Drop for Records {
-        fn drop(&mut self) {
-            // A test that fails part way must not hide its failure behind this one.
-            let _ = fs::remove_dir_all(&self.0);
         }
     }
 
@@ -208,13 +171,7 @@ mod tests {
 
     /// The result for the image that starts at `second`, with the streak that `orbit` draws.
     fn measured(index: usize, second: u32, orbit: &Orbit) -> Measured {
-        let image = image(second, orbit);
-        let shot = Shot {
-            site: image.site,
-            start: image.start,
-            exposure_s: image.exposure_s,
-            wcs: image.wcs,
-        };
+        let shot = Shot::of(&image(second, orbit));
         let [start, end] = [second, second + 10].map(|second| {
             let at = time(second);
             let [x, y, z] = orbit.seen_from(&[(at, observer(&shot, at))]).unwrap()[0];
@@ -263,7 +220,7 @@ mod tests {
     }
 
     #[test]
-    fn names_the_object_of_the_streaks_and_says_where_the_catalogue_puts_it() {
+    fn names_the_object_of_the_streaks() {
         let text = [elements(5, 130.0), elements(3, 100.0)].concat();
         let records = Records::with("2030-01-02.tle", &text);
         let analysis = analysis();
@@ -275,16 +232,25 @@ mod tests {
         assert_eq!(matched.number, 3);
         assert!(matched.position_arcmin < 0.01, "{matched:?}");
         assert!(matched.motion_percent < 0.01, "{matched:?}");
-        assert_eq!(search.places.len(), 3);
-        for (place, image) in search.places.iter().zip(&analysis.images) {
-            assert_eq!(place.index, image.index);
-            let streak = image.streak.unwrap();
-            for (got, want) in place.ends.iter().zip([streak.start, streak.end]) {
-                assert!(
-                    (got[0] - want[0]).hypot(got[1] - want[1]) < 0.01,
-                    "{got:?} is not {want:?}"
-                );
-            }
+    }
+
+    // The analysis measures images 0, 2 and 4, and the mark is wanted on the others too.
+    #[rstest]
+    #[case::measured(0, 0)]
+    #[case::not_measured(1, 10)]
+    #[case::the_last(4, 40)]
+    fn puts_the_object_on_any_image_of_the_group(#[case] index: usize, #[case] second: u32) {
+        let orbit = orbit(3, 100.0);
+        let image = measured(index, second, &orbit);
+
+        let ends = place(&image.shot.unwrap(), &orbit).unwrap();
+
+        let streak = image.streak.unwrap();
+        for (got, want) in ends.iter().zip([streak.start, streak.end]) {
+            assert!(
+                (got[0] - want[0]).hypot(got[1] - want[1]) < 0.01,
+                "{got:?} is not {want:?}"
+            );
         }
     }
 
@@ -296,7 +262,6 @@ mod tests {
 
         assert!(search.matched().is_none());
         assert_eq!(search.candidates.len(), 1);
-        assert_eq!(search.places, []);
     }
 
     // Each streak is moved 100 pixels, which is 6 arcminutes.

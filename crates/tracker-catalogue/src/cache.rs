@@ -88,33 +88,10 @@ fn file(folder: &Path, day: Day) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
     use rstest::rstest;
 
     use super::*;
-    use crate::{ErrorCode, made_up_elements::three_lines};
-
-    /// A new folder that is removed at the end of the test.
-    struct Folder(PathBuf);
-
-    impl Folder {
-        fn new() -> Self {
-            static NEXT: AtomicUsize = AtomicUsize::new(0);
-            let number = NEXT.fetch_add(1, Ordering::Relaxed);
-            let name = format!("tracker-cache-{}-{number}", std::process::id());
-            let path = std::env::temp_dir().join(name);
-            fs::create_dir_all(&path).unwrap();
-            Self(path)
-        }
-    }
-
-    impl Drop for Folder {
-        fn drop(&mut self) {
-            // A test that fails part way must not hide its failure behind this one.
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
+    use crate::{ErrorCode, made_up_elements::three_lines, temporary_folder::TempFolder};
 
     fn time(month: i32, day: i32, hour: i32) -> Instant {
         Instant::from_datetime(2030, month, day, hour, 59, 59.0).unwrap()
@@ -128,7 +105,7 @@ mod tests {
         three_lines(number, time(1, 2, 3), 1.0, 0.0)
     }
 
-    fn numbers(folder: &Folder) -> Option<Vec<i32>> {
+    fn numbers(folder: &TempFolder) -> Option<Vec<i32>> {
         let objects = load(&folder.0, day()).unwrap()?;
         Some(objects.iter().map(|object| object.number).collect())
     }
@@ -160,13 +137,13 @@ mod tests {
 
     #[test]
     fn nothing_saved_is_not_an_error() {
-        assert_eq!(numbers(&Folder::new()), None);
+        assert_eq!(numbers(&TempFolder::new()), None);
     }
 
     #[test]
     fn gives_back_what_was_saved_and_makes_the_folder() {
-        let folder = Folder::new();
-        let inner = Folder(folder.0.join("not/made/yet"));
+        let folder = TempFolder::new();
+        let inner = TempFolder(folder.0.join("not/made/yet"));
 
         save(&inner.0, day(), &records(3)).unwrap();
 
@@ -177,7 +154,7 @@ mod tests {
 
     #[test]
     fn a_new_save_replaces_the_old_one() {
-        let folder = Folder::new();
+        let folder = TempFolder::new();
         save(&folder.0, day(), &records(3)).unwrap();
 
         save(&folder.0, day(), &records(7)).unwrap();
@@ -188,7 +165,7 @@ mod tests {
 
     #[test]
     fn text_with_no_element_sets_is_not_saved_over_good_records() {
-        let folder = Folder::new();
+        let folder = TempFolder::new();
         save(&folder.0, day(), &records(3)).unwrap();
 
         let result = save(&folder.0, day(), "<html>busy</html>");
@@ -199,7 +176,7 @@ mod tests {
 
     #[test]
     fn a_saved_file_with_no_element_sets_is_named() {
-        let folder = Folder::new();
+        let folder = TempFolder::new();
         fs::write(folder.0.join("2030-01-02.tle"), [0xff, 0x00, 0x31]).unwrap();
 
         let error = load(&folder.0, day()).unwrap_err();
@@ -214,7 +191,7 @@ mod tests {
     #[case::at_the_limit(0, None)]
     #[case::past_it(1, Some(ErrorCode::BadCache))]
     fn a_file_that_is_too_large_is_refused(#[case] more: u64, #[case] refused: Option<ErrorCode>) {
-        let folder = Folder::new();
+        let folder = TempFolder::new();
         save(&folder.0, day(), &records(3)).unwrap();
         let file = File::options()
             .write(true)
@@ -227,7 +204,7 @@ mod tests {
 
     #[test]
     fn a_save_that_cannot_be_finished_keeps_the_old_records() {
-        let folder = Folder::new();
+        let folder = TempFolder::new();
         save(&folder.0, day(), &records(3)).unwrap();
         // The new records are first written beside the old ones, and here they cannot be.
         fs::create_dir(folder.0.join("2030-01-02.part")).unwrap();
@@ -240,7 +217,7 @@ mod tests {
 
     #[test]
     fn a_file_that_cannot_be_opened_is_not_taken_as_missing() {
-        let folder = Folder::new();
+        let folder = TempFolder::new();
         let not_a_folder = folder.0.join("file");
         fs::write(&not_a_folder, "").unwrap();
 
@@ -249,7 +226,7 @@ mod tests {
 
     #[test]
     fn a_folder_in_place_of_the_file_cannot_be_read_or_written() {
-        let folder = Folder::new();
+        let folder = TempFolder::new();
         fs::create_dir(folder.0.join("2030-01-02.tle")).unwrap();
 
         assert_eq!(code(load(&folder.0, day())), Some(ErrorCode::Cache));
