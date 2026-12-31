@@ -43,3 +43,6 @@ An orbit that some **Images** store, used to point the telescope. It is an answe
 
 **Fitted orbit**:
 An orbit that this project works out from **Streaks** alone.
+
+**Sample orbit**:
+A made-up orbit that the app draws until it has a **Catalogue orbit** or a **Fitted orbit**.

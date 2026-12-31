@@ -1,6 +1,10 @@
 //! The desktop window.
 
+mod camera;
+mod coastlines;
+mod globe;
 mod picture;
+mod timeline;
 mod view;
 
 use gpui::{
@@ -8,7 +12,10 @@ use gpui::{
     WindowOptions, prelude::*, px, size,
 };
 
-use view::{NextGroup, NextImage, OpenFolder, PreviousGroup, PreviousImage, Quit, Tracker};
+use view::{
+    ImageTime, NextGroup, NextImage, OpenFolder, PlayPause, PreviousGroup, PreviousImage, Quit,
+    StepBack, StepForward, Tracker, TurnDown, TurnLeft, TurnRight, TurnUp, ZoomIn, ZoomOut,
+};
 
 fn main() {
     gpui_platform::application().run(start);
@@ -22,6 +29,16 @@ fn start(cx: &mut App) {
         KeyBinding::new("down", NextGroup, None),
         KeyBinding::new("left", PreviousImage, None),
         KeyBinding::new("right", NextImage, None),
+        KeyBinding::new("space", PlayPause, None),
+        KeyBinding::new(",", StepBack, None),
+        KeyBinding::new(".", StepForward, None),
+        KeyBinding::new("0", ImageTime, None),
+        KeyBinding::new("shift-left", TurnLeft, None),
+        KeyBinding::new("shift-right", TurnRight, None),
+        KeyBinding::new("shift-up", TurnUp, None),
+        KeyBinding::new("shift-down", TurnDown, None),
+        KeyBinding::new("=", ZoomIn, None),
+        KeyBinding::new("-", ZoomOut, None),
     ]);
     cx.on_action(|_: &Quit, cx| cx.quit());
     cx.set_menus([Menu::new("Tracker").items([
@@ -36,7 +53,7 @@ fn start(cx: &mut App) {
     })
     .detach();
 
-    let bounds = Bounds::centered(None, size(px(1100.0), px(720.0)), cx);
+    let bounds = Bounds::centered(None, size(px(1360.0), px(800.0)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         titlebar: Some(TitlebarOptions {

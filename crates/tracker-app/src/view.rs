@@ -1,4 +1,6 @@
-//! The window: the groups of the open folder and the images of one group.
+//! The window: the groups of the open folder, the images of one group, and the globe.
+
+mod sky;
 
 use std::{
     collections::HashMap,
@@ -16,6 +18,7 @@ use tracker_session::{
     Folder, Group, Image, ImageError, ImageFile, Unread, Unreadable, open_folder,
 };
 
+use self::sky::Sky;
 use crate::picture::picture;
 
 actions!(
@@ -26,7 +29,17 @@ actions!(
         PreviousGroup,
         NextGroup,
         PreviousImage,
-        NextImage
+        NextImage,
+        PlayPause,
+        StepBack,
+        StepForward,
+        ImageTime,
+        TurnLeft,
+        TurnRight,
+        TurnUp,
+        TurnDown,
+        ZoomIn,
+        ZoomOut
     ]
 );
 
@@ -38,6 +51,8 @@ const NO_MATRIX: &str = "the header has no CD matrix, the only form of plate sol
 const FEWEST_IMAGES: usize = 3;
 /// About three rows of image tabs. More rows scroll, so that the picture keeps its space.
 const TABS_MAX_HEIGHT: f32 = 92.0;
+/// The least width for the name of the file under the picture.
+const FILE_NAME_WIDTH: f32 = 180.0;
 
 const BACKGROUND: u32 = 0x0010_1418;
 const PANEL: u32 = 0x0018_1e24;
@@ -82,6 +97,8 @@ pub struct Tracker {
     tab_list: ScrollHandle,
     /// The folder read in progress. A new one replaces it, and the old result is dropped.
     reading: Task<()>,
+    /// The globe and the time.
+    sky: Sky,
 }
 
 impl Tracker {
@@ -96,12 +113,14 @@ impl Tracker {
             group_list: ScrollHandle::new(),
             tab_list: ScrollHandle::new(),
             reading: Task::ready(()),
+            sky: Sky::default(),
         }
     }
 
     /// Reads the images in `path` and shows the first one.
     pub fn open(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.drop_pictures(window, cx);
+        self.reset_time();
         self.state = State::Reading;
         self.shown = Shown::default();
         self.group_list.scroll_to_item(0);
@@ -148,6 +167,7 @@ impl Tracker {
                 Ok(Ok(None)) | Err(_) => {}
                 Ok(Err(cause)) => {
                     this.drop_pictures(window, cx);
+                    this.reset_time();
                     this.state = State::Failed(format!("cannot show the folder dialog: {cause}"));
                     cx.notify();
                 }
@@ -172,6 +192,7 @@ impl Tracker {
     fn show(&mut self, shown: Shown, window: &mut Window, cx: &mut Context<Self>) {
         if shown.group != self.shown.group {
             self.drop_pictures(window, cx);
+            self.reset_time();
             self.group_list.scroll_to_item(shown.group);
         }
         self.shown = shown;
@@ -373,6 +394,8 @@ impl Tracker {
             .child(
                 div()
                     .flex()
+                    // In a narrow window the file name goes on its own line.
+                    .flex_wrap()
                     .gap_3()
                     .p_2()
                     .text_color(rgb(MUTED))
@@ -381,7 +404,11 @@ impl Tracker {
                             .flex_none()
                             .child(format!("{}   {} s exposure", file.start, file.exposure_s))
                     }))
-                    .children(file.map(|file| path_text(name_in(root, &file.path)))),
+                    .children(file.map(|file| {
+                        path_text(name_in(root, &file.path))
+                            .flex_1()
+                            .min_w(px(FILE_NAME_WIDTH))
+                    })),
             )
     }
 
@@ -412,7 +439,7 @@ impl Tracker {
 
 impl Render for Tracker {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
+        Self::sky_actions(div(), cx)
             .key_context("Tracker")
             .track_focus(&self.focus)
             .on_action(cx.listener(|_, _: &OpenFolder, window, cx| {
@@ -443,8 +470,10 @@ impl Render for Tracker {
                     .flex_1()
                     .min_h_0()
                     .child(self.sidebar(cx))
-                    .child(self.main_panel(cx)),
+                    .child(self.main_panel(cx))
+                    .child(self.globe_panel(cx)),
             )
+            .child(self.time_bar(cx))
     }
 }
 
