@@ -156,7 +156,16 @@ mod tests {
         #[test]
         fn damaged_element_sets_give_real_places_or_none(
             edits in prop::collection::vec(
-                (0..3_usize, 0..69_usize, prop_oneof![prop::char::range(' ', '~'), Just('é')]),
+                // Mostly digits, so that many damaged sets are still read and reach the model.
+                (
+                    1..3_usize,
+                    0..69_usize,
+                    prop_oneof![
+                        8 => prop::char::range('0', '9'),
+                        1 => prop::char::range(' ', '~'),
+                        1 => Just('é'),
+                    ],
+                ),
                 1..8,
             ),
         ) {
