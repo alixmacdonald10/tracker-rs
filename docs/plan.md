@@ -228,7 +228,8 @@ boxes as the original. It is kept outside this repository.
   matches when each end that is on the image is within 10 pixels of the answer.
 - Orbit maths tests use made-up positions, because only those have an exact answer.
 - Checks: `cargo fmt`, `cargo clippy`, `cargo audit`, `cargo test`.
-- CI runs on macOS, because the window is built and checked only there.
+- CI runs on Linux, because GitHub often has no free macOS runner. Linux builds the window with
+  no display support, so the macOS build and the window are checked only on a Mac.
 
 ## Build order
 
@@ -257,7 +258,7 @@ training images allow you to publish.
 - A 4th and later images (needs real groups with more than 3).
 - An uncertainty cloud.
 - Several objects in one image.
-- Windows and Linux. The libraries support them, but nothing has been built there.
+- Windows and Linux. The libraries support them, but the window has never run there.
 - Load all the images of a group when you choose the group, so that you can move between them
   with no wait. Now each image loads when you first show it. Load the shown image first, and limit
   how many the app holds: a large group of large images can need gigabytes of memory.
