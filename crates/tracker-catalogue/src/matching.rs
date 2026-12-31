@@ -4,8 +4,9 @@ use tracker_orbit::{Sighting, angle_deg};
 
 use crate::{Object, Orbit};
 
-/// The farthest that an object can be from the sightings and still be listed, in arcminutes.
-const NEAR_ARCMIN: f64 = 60.0;
+/// The farthest that an object can be from the sightings and still be listed, in arcminutes. A
+/// limit for a match cannot be wider.
+pub const NEAR_ARCMIN: f64 = 60.0;
 /// The most objects that are listed, unless more are within the limits.
 const LISTED: usize = 5;
 

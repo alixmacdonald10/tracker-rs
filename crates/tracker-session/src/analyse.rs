@@ -35,6 +35,18 @@ pub struct Shot {
     pub wcs: Wcs,
 }
 
+impl Shot {
+    #[must_use]
+    pub fn of(image: &Image) -> Self {
+        Self {
+            site: image.site,
+            start: image.start,
+            exposure_s: image.exposure_s,
+            wcs: image.wcs.clone(),
+        }
+    }
+}
+
 /// What the analysis says about one image.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Measured {
@@ -120,12 +132,7 @@ fn measure(images: &[(usize, Image)], boxes: &[Vec<Detection>]) -> Analysis {
             height: image.height,
             detection: None,
             streak: None,
-            shot: Some(Shot {
-                site: image.site,
-                start: image.start,
-                exposure_s: image.exposure_s,
-                wcs: image.wcs.clone(),
-            }),
+            shot: Some(Shot::of(image)),
         })
         .collect();
     let nothing = Analysis {

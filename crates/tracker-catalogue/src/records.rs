@@ -116,6 +116,7 @@ pub fn read(text: &str) -> Vec<Object> {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
     use rstest::rstest;
 
     use super::*;
@@ -127,6 +128,47 @@ mod tests {
 
     fn radius([x, y, z]: [f64; 3]) -> f64 {
         x.hypot(y).hypot(z)
+    }
+
+    /// `text` with some characters changed, and the check digits then set right, so that the
+    /// fields themselves are tried.
+    fn damaged(text: &str, edits: &[(usize, usize, char)]) -> String {
+        let mut lines: Vec<Vec<char>> = text.lines().map(|line| line.chars().collect()).collect();
+        for &(line, at, with) in edits {
+            let length = lines[line].len();
+            lines[line][at % length] = with;
+        }
+        for line in &mut lines[1..] {
+            let sum: u32 = line[..68]
+                .iter()
+                .map(|&c| c.to_digit(10).unwrap_or(u32::from(c == '-')))
+                .sum();
+            line[68] = char::from_digit(sum % 10, 10).expect("a digit below ten");
+        }
+        lines
+            .iter()
+            .map(|line| line.iter().collect::<String>() + "\n")
+            .collect()
+    }
+
+    proptest! {
+        // A reply or a saved file can be damaged in any way. That must not stop the app.
+        #[test]
+        fn damaged_element_sets_give_real_places_or_none(
+            edits in prop::collection::vec(
+                (0..3_usize, 0..69_usize, prop_oneof![prop::char::range(' ', '~'), Just('é')]),
+                1..8,
+            ),
+        ) {
+            let text = damaged(&three_lines(3, epoch(), 1.002_7, 10.0), &edits);
+
+            for orbit in read(&text).iter().flat_map(|object| &object.orbits) {
+                let ring = orbit.ring_km(epoch());
+                prop_assert!(ring.is_empty() || ring.len() == RING_STEPS as usize + 1);
+                let place = orbit.position_km(epoch());
+                prop_assert!(ring.iter().chain(&place).flatten().all(|part| part.is_finite()));
+            }
+        }
     }
 
     #[test]

@@ -16,7 +16,7 @@ use gpui::{
 };
 use image::Frame;
 use tracker_session::{
-    Folder, Group, Image, ImageError, ImageFile, Unread, Unreadable, open_folder,
+    Folder, Group, Image, ImageError, ImageFile, Shot, Unread, Unreadable, open_folder,
 };
 
 use self::{
@@ -61,8 +61,6 @@ const NO_MATRIX: &str = "the header has no CD matrix, the only form of plate sol
 const TABS_MAX_HEIGHT: f32 = 92.0;
 /// The least width for the name of the file under the picture.
 const FILE_NAME_WIDTH: f32 = 180.0;
-/// The least height for the picture and its rows. In a low window the candidates give way.
-const IMAGE_PANEL_MIN_HEIGHT: f32 = 360.0;
 
 const BACKGROUND: u32 = 0x0010_1418;
 const PANEL: u32 = 0x0018_1e24;
@@ -84,7 +82,13 @@ enum Picture {
     Loading {
         _task: Task<()>,
     },
-    Ready(Arc<RenderImage>),
+    Ready {
+        picture: Arc<RenderImage>,
+        /// The columns and rows of the image.
+        size: [usize; 2],
+        /// Where and when it was taken, for the marks that come from an orbit.
+        shot: Box<Shot>,
+    },
     Failed(String),
 }
 
@@ -237,7 +241,7 @@ impl Tracker {
     /// GPUI keeps each picture in video memory until it is told to drop it.
     fn drop_pictures(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for (_, shown) in self.pictures.drain() {
-            if let Picture::Ready(picture) = shown {
+            if let Picture::Ready { picture, .. } = shown {
                 cx.drop_image(picture, Some(window));
             }
         }
@@ -256,17 +260,18 @@ impl Tracker {
         let made = cx.background_executor().spawn(async move {
             Image::open(&path).map(|image| {
                 let picture = picture(image.width, image.height, &image.pixels);
-                Arc::new(RenderImage::new(vec![Frame::new(picture)]))
+                Picture::Ready {
+                    picture: Arc::new(RenderImage::new(vec![Frame::new(picture)])),
+                    size: [image.width, image.height],
+                    shot: Box::new(Shot::of(&image)),
+                }
             })
         });
         let task = cx.spawn(async move |this, cx| {
             let made = made.await;
             // An error here means that the window is closed, so there is nothing to show.
             let _ = this.update(cx, |this, cx| {
-                let picture = match made {
-                    Ok(picture) => Picture::Ready(picture),
-                    Err(cause) => Picture::Failed(reason(&cause)),
-                };
+                let picture = made.unwrap_or_else(|cause| Picture::Failed(reason(&cause)));
                 this.pictures.insert(index, picture);
                 cx.notify();
             });
@@ -355,7 +360,7 @@ impl Tracker {
         });
         let picture: AnyElement = match self.pictures.get(&self.shown.image) {
             // Out of the layout, so that the shape of the image cannot make the panel taller.
-            Some(Picture::Ready(picture)) => img(picture.clone())
+            Some(Picture::Ready { picture, .. }) => img(picture.clone())
                 .absolute()
                 .inset_0()
                 .size_full()
@@ -443,12 +448,9 @@ impl Tracker {
         } else {
             div().flex_1().child(message("No image could be read."))
         };
-        let candidates = self.candidates_panel(cx);
         panel
-            .child(images.when(candidates.is_some(), |images| {
-                images.min_h(px(IMAGE_PANEL_MIN_HEIGHT))
-            }))
-            .children(candidates)
+            .child(images)
+            .children(self.candidates_panel(cx))
             .when(!folder.unreadable.is_empty(), |panel| {
                 panel.child(not_read(root, &folder.unreadable))
             })

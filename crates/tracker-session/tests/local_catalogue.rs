@@ -5,32 +5,17 @@
 //! default. Download the records with the app first. A failure names the check and the group
 //! number, never a value from an image or a record.
 
+#[path = "../../tracker-catalogue/test-support/temporary_folder.rs"]
+mod temporary_folder;
+
 use std::{
     env, fs,
     path::{Path, PathBuf},
 };
 
+use temporary_folder::TempFolder;
 use tracker_catalogue::read;
 use tracker_session::{Identification, Search, Settings, analyse, identify, open_folder};
-
-/// A new folder that is removed at the end of the test.
-struct TempFolder(PathBuf);
-
-impl TempFolder {
-    fn new() -> Self {
-        let name = format!("tracker-local-catalogue-{}", std::process::id());
-        let path = env::temp_dir().join(name);
-        fs::create_dir_all(&path).expect("a temporary folder");
-        Self(path)
-    }
-}
-
-impl Drop for TempFolder {
-    fn drop(&mut self) {
-        // A test that fails part way must not hide its failure behind this one.
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
 
 #[test]
 #[ignore = "needs the local images, the model and downloaded records"]
