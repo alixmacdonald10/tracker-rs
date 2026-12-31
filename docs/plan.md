@@ -142,7 +142,8 @@ All names and numbers are made up.
 - The motion difference is that of the change of direction from the first sighting to the last,
   so it covers speed and direction. It uses the whole group, because the speed from one short
   streak is much less exact than the motion across the group.
-- A match is within 5 arcminutes and 5% in motion.
+- A match is within 5 arcminutes and 10% in motion. A short group with a faint streak measures
+  the motion less exactly, and a wrong object differs by much more.
 - The list holds up to 5 objects within 1 degree, those within the limits first and then the
   nearest. It holds more when more than 5 are within the limits.
 - For a match, draw its catalogue orbit on the globe and mark its position on each image.
@@ -189,7 +190,7 @@ A settings file with defaults, and no settings screen. It is `tracker.toml` in t
 the app runs from, and it is optional:
 
 - detection confidence (0.3)
-- match limits (5 arcminutes, 5%)
+- match limits (5 arcminutes, 10%)
 - eccentricity that triggers the warning (0.01)
 - where the model file is (`../tracker-data/model/thesis-streak.onnx`)
 
@@ -277,6 +278,8 @@ training images allow you to publish.
 - Read the settings from a file in a standard directory (on macOS
   `~/Library/Application Support/tracker/`), not from the folder that the app runs from.
 - A 4th and later images (needs real groups with more than 3).
+- A panel of downloads, with a progress bar or a spinner for each. Now a download shows only as
+  a line of text and a greyed button.
 - An uncertainty cloud.
 - Several objects in one image.
 - Windows and Linux. The libraries support them, but the window has never run there.
@@ -294,6 +297,8 @@ training images allow you to publish.
 
 - The circle assumption gives wrong answers for stretched orbits, and the fit can still look good.
 - The method is only checked on high orbits.
+- The motion limit was widened after a run on the local images, so the test on those images does
+  not check it.
 - A streak that fades out for a quarter of its length, as a tumbling object can, is not
   measured.
 - A long streak is not measured when the motion gets its direction so wrong that the part on

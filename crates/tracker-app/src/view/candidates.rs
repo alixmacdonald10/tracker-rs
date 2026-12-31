@@ -249,7 +249,7 @@ fn list(shown: &mut Panel, search: &Search) {
             matched: at == 0 && matched.is_some(),
             name: candidate.name.clone(),
             number: format!("#{}", candidate.number),
-            position: format!("{:.0}″", candidate.position_arcmin * 60.0),
+            position: format!("{:.1}′", candidate.position_arcmin),
             motion: if candidate.moves_as_seen(search.limits) {
                 "motion ok"
             } else {
@@ -377,8 +377,8 @@ mod tests {
         assert_eq!(
             shown.rows,
             [
-                row_of(true, 3, "30″", "motion ok"),
-                row_of(false, 4, "312″", "motion no"),
+                row_of(true, 3, "0.5′", "motion ok"),
+                row_of(false, 4, "5.2′", "motion no"),
             ]
         );
         assert_eq!(shown.download, None);
@@ -412,7 +412,7 @@ mod tests {
             shown.lines,
             ["Catalogue for 2030-01-02.", "Unknown object."]
         );
-        assert_eq!(shown.rows, [row_of(false, 4, "30″", "motion no")]);
+        assert_eq!(shown.rows, [row_of(false, 4, "0.5′", "motion no")]);
     }
 
     #[test]
