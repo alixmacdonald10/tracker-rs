@@ -682,6 +682,19 @@ mod tests {
         assert_eq!(streak.is_some(), taken, "{analysis:?}");
     }
 
+    #[test]
+    fn a_brighter_line_too_far_aside_does_not_hide_the_right_one() {
+        let place = beside(MIDDLES[1], 14.0);
+        let other = beside(MIDDLES[1], -28.0);
+        let images = with_middle(2560, &[(place, 120.0), (other, 400.0)]);
+        let mut found = boxes();
+        found[1].clear();
+
+        let analysis = measure(&images, &found);
+
+        assert!(is_line(analysis.images[1].streak, place), "{analysis:?}");
+    }
+
     // A small image has exact boxes, and noise beside a box is no line.
     #[rstest]
     #[case::a_small_image(WIDTH, 120.0)]

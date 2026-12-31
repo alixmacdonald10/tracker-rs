@@ -276,6 +276,8 @@ training images allow you to publish.
 - The method is only checked on high orbits.
 - A streak that fades out for a quarter of its length, as a tumbling object can, is not
   measured.
+- A long streak is not measured when the motion gets its direction so wrong that an end on the
+  image is more than 10 pixels to the side.
 - Only the 20 best boxes of each image are tried for the motion.
 - A FITS header has no size limit. A very large damaged header is read in full and then rejected.
 - The reader knows only the two styles of site keywords that the current images use. Other
