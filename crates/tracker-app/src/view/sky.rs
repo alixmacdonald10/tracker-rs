@@ -120,9 +120,7 @@ impl Tracker {
 
     fn slide_to(&mut self, x: Pixels, cx: &mut Context<Self>) {
         let slider = self.sky.slider.get();
-        // A very narrow window leaves the slider with no width.
-        let width = f32::from(slider.size.width).max(1.0);
-        let place = f64::from(f32::from(x - slider.left()) / width);
+        let place = place_at(x.into(), slider.left().into(), slider.size.width.into());
         self.move_time(|time| time.seek_place(place), cx);
     }
 
@@ -326,11 +324,50 @@ fn paint_slider(bounds: Bounds<Pixels>, thumb: Option<f32>, window: &mut Window)
     window.paint_quad(fill(mark, rgb(MUTED)));
     if let Some(place) = thumb {
         let radius = px(THUMB_PX / 2.0);
-        let corner = point(
-            bounds.left() + bounds.size.width * place - radius,
-            middle.y - radius,
-        );
+        let centre = thumb_centre(bounds.left().into(), bounds.size.width.into(), place);
+        let corner = point(px(centre) - radius, middle.y - radius);
         let thumb = Bounds::new(corner, size(px(THUMB_PX), px(THUMB_PX)));
         window.paint_quad(fill(thumb, rgb(TEXT)).corner_radii(radius));
+    }
+}
+
+/// How far the centre of the thumb can move in a slider of this width. A very narrow window
+/// leaves no room, and the value stays above zero so that it can divide.
+fn thumb_travel(width: f32) -> f32 {
+    (width - THUMB_PX).max(1.0)
+}
+
+/// Where the centre of the thumb is drawn for a place from 0 to 1. All of the thumb stays
+/// inside the slider, so that all of it takes the pointer.
+fn thumb_centre(left: f32, width: f32, place: f32) -> f32 {
+    left + THUMB_PX / 2.0 + thumb_travel(width) * place
+}
+
+/// The place on the slider of a pointer at `x`. The inverse of [`thumb_centre`].
+fn place_at(x: f32, left: f32, width: f32) -> f64 {
+    f64::from((x - left - THUMB_PX / 2.0) / thumb_travel(width))
+}
+
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
+
+    use super::*;
+
+    // A slider from 100 to 312. The thumb is 12 wide.
+    #[rstest]
+    #[case::left_end(0.0, 106.0)]
+    #[case::middle(0.5, 206.0)]
+    #[case::right_end(1.0, 306.0)]
+    fn the_thumb_stays_inside_the_slider(#[case] place: f32, #[case] centre: f32) {
+        assert!((thumb_centre(100.0, 212.0, place) - centre).abs() < 1e-3);
+        assert!((place_at(centre, 100.0, 212.0) - f64::from(place)).abs() < 1e-6);
+    }
+
+    #[rstest]
+    #[case::no_width(0.0)]
+    #[case::as_wide_as_the_thumb(12.0)]
+    fn a_slider_with_no_room_still_gives_a_place(#[case] width: f32) {
+        assert!(place_at(6.0, 0.0, width).abs() < 1e-6);
     }
 }
