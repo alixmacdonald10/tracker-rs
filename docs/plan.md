@@ -131,10 +131,11 @@ All names and numbers are made up.
 ### Match the catalogue
 
 - Get the Space-Track records for the date of the images: the elements from 5 days before to
-  5 days after, of each object that turns less than 4 times a day. One request logs in and asks,
-  with the login from `SPACETRACK_USER` and `SPACETRACK_PASSWORD`. Each day is saved in one file,
-  outside the repository, and is not asked for again. Nothing downloads on its own, and one
-  download runs at a time. It cannot be cancelled, but it gives up after 2 minutes.
+  5 days after, of each object that turns less than 4 times a day. It logs in with
+  `SPACETRACK_USER` and `SPACETRACK_PASSWORD`, then asks with the session cookie, because
+  Space-Track refuses a login and a query in one request. Each day is saved in one file, outside
+  the repository, and is not asked for again. Nothing downloads on its own, and one download runs
+  at a time. It cannot be cancelled, but each of its two requests gives up after 2 minutes.
 - Sight each end of each streak that is on its image, at the start and the end of the exposure.
   For each object, take the elements that are nearest in time and predict those directions.
 - The position difference is the largest angle of any of them.
