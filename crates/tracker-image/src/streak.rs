@@ -55,8 +55,8 @@ pub struct Streak {
 
 impl Streak {
     /// Fits a line near `seed` to an image of `width` columns, given row by row. `None` when
-    /// the image holds too few pixels there, or the line ends outside the pixels that the fit
-    /// read.
+    /// the image holds too few pixels there, or the line goes so far to the side of the
+    /// expected one, on the image, that the fit did not read the pixels there.
     #[must_use]
     pub fn fit(pixels: &[u16], width: usize, seed: Seed) -> Option<Self> {
         let window = Window::around(pixels, width, seed)?;
@@ -89,30 +89,21 @@ impl Streak {
         let half = [cos * length / 2.0, sin * length / 2.0];
         // The fit can turn and move the line out of the pixels that it read. It then saw only a
         // part of what is there, such as the edge of a line or of a star.
-        let expected = [
-            seed.middle[0],
-            seed.middle[1],
-            seed.angle_rad,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-        ];
-        if [-1.0, 1.0].iter().any(|side| {
-            let [_, across] = from_middle(&expected, column + side * half[0], row + side * half[1]);
-            across.abs() > HALF_BAND_PX
-        }) {
+        let height = pixels.len() / width;
+        let visible = on_image([column, row], half, [width, height]);
+        if !visible.into_iter().all(|[x, y]| window.holds(x, y)) {
             return None;
         }
         // The weakest part, so that a star or two on the way do not make a line. A part that
         // is off the image has no pixels and does not count.
-        let width = length / f64::from(PARTS);
+        let part_length = length / f64::from(PARTS);
         let strength = (0..PARTS)
             .filter_map(|part| {
-                let from = -length / 2.0 + f64::from(part) * width;
+                let from = -length / 2.0 + f64::from(part) * part_length;
+                let part = from..from + part_length;
                 median(window.pixels.iter().filter_map(|&([column, row], value)| {
                     let [along, across] = from_middle(&line, column, row);
-                    (across.abs() < 1.5 && (from..from + width).contains(&along)).then_some(value)
+                    (across.abs() < 1.5 && part.contains(&along)).then_some(value)
                 }))
             })
             .map(|value| (value - sky) / window.noise)
@@ -142,6 +133,8 @@ struct Window {
     pixels: Vec<([f64; 2], f64)>,
     /// The standard deviation of the sky noise.
     noise: f64,
+    /// The expected line. Only its middle and angle are used.
+    expected: Line,
 }
 
 impl Window {
@@ -178,13 +171,22 @@ impl Window {
         let spread = median(near.iter().map(|&(_, value)| (value - sky).abs()))?;
         // The median distance from the median, as a standard deviation.
         let noise = (1.4826 * spread).max(1.0);
-        let guess = [column, row, angle_rad, length, 0.0, 0.0, 0.0];
-        let pixels: Vec<_> = near
+        let mut window = Self {
+            pixels: Vec::new(),
+            noise,
+            expected: [column, row, angle_rad, length, 0.0, 0.0, 0.0],
+        };
+        window.pixels = near
             .into_iter()
-            .filter(|&([x, y], _)| from_middle(&guess, x, y)[1].abs() < HALF_BAND_PX)
+            .filter(|&([x, y], _)| window.holds(x, y))
             .map(|(at, value)| (at, value - sky))
             .collect();
-        (pixels.len() > PARAMETERS).then_some(Self { pixels, noise })
+        (window.pixels.len() > PARAMETERS).then_some(window)
+    }
+
+    /// Whether the place `x`, `y` is near enough to the expected line for the fit to read it.
+    fn holds(&self, x: f64, y: f64) -> bool {
+        from_middle(&self.expected, x, y)[1].abs() < HALF_BAND_PX
     }
 
     /// The line within `bounds` that is nearest to the pixels. It uses Levenberg-Marquardt
@@ -323,6 +325,22 @@ impl Model {
             0.5 * (libm::erf((along + length / 2.0) / k) - libm::erf((along - length / 2.0) / k));
         sky + brightness * part * (-across * across / (2.0 * blur * blur)).exp()
     }
+}
+
+/// The two ends of the part that is on an image of `size`, for the line that goes `half` to
+/// each side of `middle`.
+#[allow(clippy::cast_precision_loss)] // An image side is small.
+fn on_image(middle: [f64; 2], half: [f64; 2], size: [usize; 2]) -> [[f64; 2]; 2] {
+    // The ends are at -1 and 1 times `half`. A side of the image can cut off some of that.
+    let [mut first, mut last] = [-1.0_f64, 1.0];
+    // A line along an axis is not cut by the sides that it runs beside.
+    for axis in (0..2).filter(|&axis| half[axis] != 0.0) {
+        let low = -middle[axis] / half[axis];
+        let high = (size[axis] as f64 - 1.0 - middle[axis]) / half[axis];
+        first = first.max(low.min(high));
+        last = last.min(low.max(high));
+    }
+    [first, last].map(|part| [0, 1].map(|axis| middle[axis] + part * half[axis]))
 }
 
 /// How far the pixel at `x`, `y` is from the middle of `line`, along it and across it.
@@ -587,6 +605,7 @@ mod tests {
     #[case::a_pixel_farther(120.0, [145.0, 99.0])]
     #[case::middling(80.0, [90.0, 98.0])]
     #[case::short(40.0, [90.0, 103.0])]
+    #[case::the_other_side(120.0, [145.0, 82.0])]
     fn a_star_at_the_side_is_no_streak(#[case] length: f64, #[case] star: [f64; 2]) {
         let (start, end) = ([80.0, 90.0], [80.0 + length, 90.0]);
         let pixels = picture(None, &[star]);
@@ -603,6 +622,7 @@ mod tests {
     #[case::faint(120.0, 3.0, -11.0)]
     #[case::to_one_side(120.0, 6.0, 11.0)]
     #[case::to_the_other(120.0, 6.0, -11.0)]
+    #[case::bright(120.0, 10.0, 11.0)]
     fn a_line_that_the_fit_reads_only_in_part_is_not_reported_wrong(
         #[case] length: f64,
         #[case] bright: f64,
@@ -619,6 +639,45 @@ mod tests {
                 |it| it.strength < 0.5 || near(it.start, start, 6.0) && near(it.end, end, 6.0)
             ),
             "{streak:?}"
+        );
+    }
+
+    // The motion gets the direction a little wrong. Far off the image, that is many pixels, but
+    // no pixel there is read by any fit.
+    #[rstest]
+    #[case::turned_one_way(0.03)]
+    #[case::turned_the_other(-0.03)]
+    fn only_the_part_on_the_image_must_be_near_the_expected_line(#[case] turn: f64) {
+        let (start, end) = ([220.0, 90.0], [720.0, 90.0]);
+        let mut rough = seed(start, end);
+        // Turned about a place that is on the image.
+        rough.angle_rad = turn;
+        rough.middle = [260.0 + 210.0 * turn.cos(), 90.0 + 210.0 * turn.sin()];
+
+        let streak = Streak::fit(&picture(Some((start, end, 6.0)), &[]), WIDTH, rough).unwrap();
+
+        assert!(near(streak.start, start, 1.5), "{streak:?}");
+        assert_eq!(streak.ends(WIDTH, HEIGHT)[1], None, "{streak:?}");
+    }
+
+    // In an image of 300 by 200.
+    #[rstest]
+    #[case::all_of_it([50.0, 60.0], [20.0, 10.0], [[30.0, 50.0], [70.0, 70.0]])]
+    #[case::cut_at_the_right([290.0, 60.0], [18.0, 9.0], [[272.0, 51.0], [299.0, 64.5]])]
+    #[case::cut_at_the_left([9.0, 60.0], [18.0, 9.0], [[0.0, 55.5], [27.0, 69.0]])]
+    #[case::cut_going_backwards([9.0, 60.0], [-18.0, -9.0], [[27.0, 69.0], [0.0, 55.5]])]
+    #[case::cut_at_the_bottom([50.0, 190.0], [0.0, 18.0], [[50.0, 172.0], [50.0, 199.0]])]
+    #[case::along_the_first_row([50.0, 0.0], [20.0, 0.0], [[30.0, 0.0], [70.0, 0.0]])]
+    fn the_part_of_a_line_on_the_image(
+        #[case] middle: [f64; 2],
+        #[case] half: [f64; 2],
+        #[case] ends: [[f64; 2]; 2],
+    ) {
+        let got = on_image(middle, half, [WIDTH, HEIGHT]);
+
+        assert!(
+            near(got[0], ends[0], 1e-9) && near(got[1], ends[1], 1e-9),
+            "{got:?}"
         );
     }
 
