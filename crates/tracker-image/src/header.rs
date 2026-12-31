@@ -37,10 +37,11 @@ pub(crate) fn number(header: &FitsHeader, key: &'static str) -> Result<f64, Imag
     optional_number(header, key)?.ok_or(ImageError::MissingKeyword(key))
 }
 
-/// The text in `key`, without the padding spaces.
+/// The text in `key`. The library has removed the padding spaces at the end. A space at the
+/// start is part of the text, as it is for the Python reference.
 pub(crate) fn text<'a>(header: &'a FitsHeader, key: &'static str) -> Result<&'a str, ImageError> {
     match header.get(key) {
-        Some(Value::String { value, .. }) => Ok(value.trim()),
+        Some(Value::String { value, .. }) => Ok(value),
         Some(_) => Err(ImageError::BadKeyword(key)),
         None => Err(ImageError::MissingKeyword(key)),
     }

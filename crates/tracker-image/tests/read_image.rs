@@ -171,6 +171,21 @@ fn reads_the_other_site_keywords_and_wraps_an_east_longitude() {
     assert!((site.altitude_m - 1200.0).abs() < 1e-12);
 }
 
+#[test]
+fn prefers_the_obs_site_cards_and_wraps_a_west_longitude() {
+    let header = Header::valid()
+        .set("OBSLON", "'-350.25'")
+        .set("SITELAT", "'-33.5'")
+        .set("STELONG", "'100'")
+        .set("ELEVATIO", "'1200'");
+
+    let site = image(&header).site;
+
+    assert!((site.latitude_deg - 10.5).abs() < 1e-12);
+    assert!((site.longitude_deg - 9.75).abs() < 1e-12);
+    assert!((site.altitude_m - 300.0).abs() < 1e-12);
+}
+
 #[rstest]
 #[case::no_start_time(Header::valid().remove("DATE-OBS"), ErrorCode::MissingKeyword)]
 #[case::bad_start_time(Header::valid().set("DATE-OBS", "'02/01/2030'"), ErrorCode::BadKeyword)]
@@ -244,6 +259,28 @@ fn reads_the_other_site_keywords_and_wraps_an_east_longitude() {
     Header::valid().set("CD1_1", "0.001").set("CD1_2", "0.001").set("CD2_1", "0.001").set("CD2_2", "0.001"),
     ErrorCode::BadKeyword
 )]
+#[case::logical_instead_of_a_number(Header::valid().set("CRVAL1", "T"), ErrorCode::BadKeyword)]
+#[case::number_that_is_not_finite(Header::valid().set("CRVAL1", "'NaN'"), ErrorCode::BadKeyword)]
+#[case::matrix_card_that_is_text(Header::valid().set("CD1_2", "'abc'"), ErrorCode::BadKeyword)]
+#[case::eight_bit_pixels_without_a_sky_mapping(
+    Header::valid().set("BITPIX", "8").remove("CRVAL1"),
+    ErrorCode::UnsupportedPixels
+)]
+#[case::signed_pixels_with_a_zero_offset(Header::valid().set("BZERO", "0.0"), ErrorCode::UnsupportedPixels)]
+#[case::mixed_projections_tpv_first(Header::valid().set("CTYPE1", "'RA---TPV'"), ErrorCode::UnsupportedProjection)]
+// The Python reference rejects this one too.
+#[case::projection_with_a_leading_space(
+    Header::valid().set("CTYPE1", "' RA---TAN'"),
+    ErrorCode::UnsupportedProjection
+)]
+#[case::pole_turned_the_other_way(Header::valid().set("LONPOLE", "270.0"), ErrorCode::UnsupportedProjection)]
+#[case::last_distortion_term_with_a_value(
+    Header::valid().set("CTYPE1", "'RA---TPV'").set("CTYPE2", "'DEC--TPV'").set("PV2_39", "0.1"),
+    ErrorCode::UnsupportedProjection
+)]
+#[case::no_reference_column(Header::valid().remove("CRPIX1"), ErrorCode::MissingKeyword)]
+#[case::no_reference_row(Header::valid().remove("CRPIX2"), ErrorCode::MissingKeyword)]
+#[case::no_reference_declination(Header::valid().remove("CRVAL2"), ErrorCode::MissingKeyword)]
 fn rejects_a_bad_header(#[case] header: Header, #[case] code: ErrorCode) {
     let result = read(&header);
 
@@ -321,6 +358,7 @@ fn rejects_angles_that_are_not_in_degrees(#[case] key: &str, #[case] value: &str
 #[case::zero_high_order_terms(
     Header::valid().set("CTYPE1", "'RA---TPV'").set("CTYPE2", "'DEC--TPV'").set("PV1_11", "0.0").set("PV2_39", "0.0")
 )]
+#[case::image_that_is_not_mirrored(Header::valid().set("CD1_1", "0.001"))]
 fn accepts_a_value_at_its_limit(#[case] header: Header) {
     image(&header);
 }
@@ -352,6 +390,15 @@ fn rejects_a_broken_file(#[case] bytes: Vec<u8>, #[case] code: ErrorCode) {
     let result = Image::read(Cursor::new(bytes));
 
     assert_eq!(result.map(|_| ()).map_err(|error| error.code()), Err(code));
+}
+
+#[test]
+fn keeps_the_cause_of_an_unreadable_file() {
+    let result = Image::read(Cursor::new(b"GIF89a and then nothing useful".to_vec()));
+
+    let error = result.map(|_| ()).unwrap_err();
+
+    assert!(std::error::Error::source(&error).is_some(), "{error:?}");
 }
 
 #[test]
