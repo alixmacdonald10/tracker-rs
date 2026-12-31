@@ -32,6 +32,8 @@ actions!(
 
 /// What the window says when a header has no plate solution.
 const NO_SKY: &str = "no sky coordinates in the header (plate-solve the image first)";
+/// What the window says when a header gives its sky coordinates in no form that is read.
+const NO_MATRIX: &str = "the header has no CD matrix, the only form of plate solution that is read";
 /// The fewest images that an analysis can use.
 const FEWEST_IMAGES: usize = 3;
 /// About three rows of image tabs. More rows scroll, so that the picture keeps its space.
@@ -53,7 +55,7 @@ enum State {
 }
 
 enum Picture {
-    /// Dropping the task stops the work.
+    /// Dropping the task drops the result. Work that has started still runs to its end.
     Loading {
         _task: Task<()>,
     },
@@ -78,7 +80,7 @@ pub struct Tracker {
     group_list: ScrollHandle,
     /// Keeps the shown tab in sight in a large group.
     tab_list: ScrollHandle,
-    /// The folder read in progress. A new one stops the old one.
+    /// The folder read in progress. A new one replaces it, and the old result is dropped.
     reading: Task<()>,
 }
 
@@ -250,13 +252,7 @@ impl Tracker {
                 button("open", "Open folder", false)
                     .on_click(cx.listener(|_, _, window, cx| Self::choose_folder(window, cx))),
             )
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_color(rgb(MUTED))
-                    .child(folder),
-            )
+            .child(path_text(folder).text_color(rgb(MUTED)))
     }
 
     fn sidebar(&self, cx: &mut Context<Self>) -> Div {
@@ -346,10 +342,7 @@ impl Tracker {
             Some(Picture::Failed(why)) => message(why.clone()),
             _ => message("Reading the image…"),
         };
-        let caption = self
-            .shown_group()
-            .get(self.shown.image)
-            .map_or_default(|file| caption(root, file));
+        let file = self.shown_group().get(self.shown.image);
         div()
             .flex()
             .flex_col()
@@ -377,7 +370,19 @@ impl Tracker {
                     ),
             )
             .child(div().relative().flex_1().min_h_0().mx_2().child(picture))
-            .child(div().p_2().truncate().text_color(rgb(MUTED)).child(caption))
+            .child(
+                div()
+                    .flex()
+                    .gap_3()
+                    .p_2()
+                    .text_color(rgb(MUTED))
+                    .children(file.map(|file| {
+                        div()
+                            .flex_none()
+                            .child(format!("{}   {} s exposure", file.start, file.exposure_s))
+                    }))
+                    .children(file.map(|file| path_text(name_in(root, &file.path)))),
+            )
     }
 
     fn main_panel(&self, cx: &mut Context<Self>) -> Div {
@@ -393,7 +398,7 @@ impl Tracker {
         } else if folder.unreadable.is_empty() {
             div()
                 .flex_1()
-                .child(message("No FITS images in this folder."))
+                .child(message("No .fit, .fits or .fts files in this folder."))
         } else {
             div().flex_1().child(message("No image could be read."))
         };
@@ -508,11 +513,14 @@ fn not_read(root: &Path, unreadable: &[Unreadable]) -> Stateful<Div> {
         .children(rows)
 }
 
-/// The start time, exposure and name of one image. The name is last, so that a long one is
-/// the part that is cut off.
-fn caption(root: &Path, file: &ImageFile) -> String {
-    let name = name_in(root, &file.path);
-    format!("{}   {} s exposure   {name}", file.start, file.exposure_s)
+/// A path on one line. A long one is cut at the start, because its end names the thing.
+fn path_text(path: String) -> Div {
+    div()
+        .min_w_0()
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .text_ellipsis_start()
+        .child(path)
 }
 
 /// The path of a file as the window shows it: from the open folder.
@@ -528,12 +536,13 @@ fn reason(cause: &ImageError) -> String {
     match cause {
         // A plate solution writes these cards.
         ImageError::MissingKeyword(key)
-            if ["CTYPE", "CRVAL", "CRPIX", "CD"]
+            if ["CTYPE", "CRVAL", "CRPIX"]
                 .iter()
                 .any(|card| key.starts_with(card)) =>
         {
             NO_SKY.to_owned()
         }
+        ImageError::MissingKeyword("CD1_1") => NO_MATRIX.to_owned(),
         ImageError::Open(why) => format!("cannot open it: {why}"),
         other => other.to_string(),
     }
@@ -565,9 +574,14 @@ mod tests {
     #[case("CTYPE2")]
     #[case("CRVAL1")]
     #[case("CRPIX2")]
-    #[case("CD1_1")]
     fn a_missing_sky_card_means_no_plate_solution(#[case] key: &'static str) {
         assert_eq!(reason(&ImageError::MissingKeyword(key)), NO_SKY);
+    }
+
+    #[test]
+    fn a_header_without_a_matrix_is_not_called_unsolved() {
+        // It can hold `CDELT` and `CROTA2` cards, which are a plate solution too.
+        assert_eq!(reason(&ImageError::MissingKeyword("CD1_1")), NO_MATRIX);
     }
 
     #[rstest]

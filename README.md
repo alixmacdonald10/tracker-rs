@@ -13,7 +13,7 @@ and an image with ← and →.
 
 ## What the images must have
 
-- Sky coordinates in the FITS header (a plate solution).
+- Sky coordinates in the FITS header (a plate solution with a `CD` matrix).
 - A telescope that follows the stars, so that the object leaves a streak.
 - One moving object in each group.
 - A high orbit.
