@@ -76,13 +76,15 @@ fn every_local_group_gives_the_three_streaks_of_the_prototype() {
         }
     }
 
+    assert!(compared > 0, "no streak end was compared");
+    assert!(failures.is_empty(), "{failures:#?}");
+    // After the checks: the runner shows the output of a test that fails, and these numbers
+    // come from the images.
     println!(
         "{} groups, {compared} streak ends compared, largest difference {largest_px:.1} px, \
          slowest group {slowest_s:.1} s",
         folder.groups.len()
     );
-    assert!(compared > 0, "no streak end was compared");
-    assert!(failures.is_empty(), "{failures:#?}");
 }
 
 /// The number of ends compared, the largest difference in pixels and the names of the checks

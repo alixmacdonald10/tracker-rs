@@ -184,7 +184,7 @@ impl Detector {
             return Err(DetectError::ModelOpen(cause));
         }
         if file.len() > MAX_MODEL_BYTES {
-            return Err(DetectError::BadModel("the file is too large".into()));
+            return Err(DetectError::ModelTooLarge);
         }
         let model = guarded(|| {
             tract_onnx::onnx()
@@ -529,11 +529,6 @@ mod tests {
         let handle = fs::File::options().write(true).open(&file.0).unwrap();
         handle.set_len((1 << 30) + 1).unwrap();
 
-        let error = Detector::load(&file.0).map(drop);
-
-        assert!(
-            matches!(&error, Err(DetectError::BadModel(why)) if why.contains("too large")),
-            "{error:?}"
-        );
+        assert_eq!(load_error(&file.0), ErrorCode::ModelTooLarge);
     }
 }

@@ -65,15 +65,7 @@ impl Tracker {
     pub(super) fn analyse_panel(&self, cx: &mut Context<Self>) -> Div {
         let count = self.shown_group().len();
         let busy = self.analysing();
-        let lines = match (count, self.analyses.get(&self.shown.group), busy) {
-            (0, ..) => Vec::new(),
-            (_, Some(Run::Running { .. }), _) => vec!["Analysing…".to_owned()],
-            (_, _, Some(other)) => vec![format!("Analysing group {}…", other + 1)],
-            (_, Some(Run::Done(analysis)), _) => summary(analysis, count),
-            (_, Some(Run::Failed(why)), _) => vec![why.clone()],
-            _ if images_used(count).is_none() => vec!["Needs 3 images.".to_owned()],
-            _ => Vec::new(),
-        };
+        let lines = status(count, self.analyses.get(&self.shown.group), busy);
         let press = if images_used(count).is_some() && busy.is_none() {
             button("analyse", "Analyse", false)
                 .on_click(cx.listener(|this, _, _, cx| this.start_analysis(cx)))
@@ -189,6 +181,22 @@ impl Tracker {
     }
 }
 
+/// What the window says for the shown group, of `count` images. `busy` is the group whose
+/// analysis runs.
+fn status(count: usize, run: Option<&Run>, busy: Option<usize>) -> Vec<String> {
+    let mut lines = match run {
+        _ if count == 0 => return Vec::new(),
+        Some(Run::Running { .. }) => return vec!["Analysing…".to_owned()],
+        Some(Run::Done(analysis)) => summary(analysis, count),
+        Some(Run::Failed(why)) => vec![why.clone()],
+        None if images_used(count).is_none() => vec!["Needs 3 images.".to_owned()],
+        None => Vec::new(),
+    };
+    // It says why the button is greyed.
+    lines.extend(busy.map(|group| format!("Analysing group {}…", group + 1)));
+    lines
+}
+
 /// What the window says about an analysis of a group of `count` images.
 fn summary(analysis: &Analysis, count: usize) -> Vec<String> {
     let streaks = analysis.streaks();
@@ -289,6 +297,42 @@ mod tests {
             .collect();
 
         assert_eq!(summary(&Analysis { images }, count), lines);
+    }
+
+    /// A finished analysis, a failed one and one that runs, or none.
+    fn run(kind: &str) -> Option<Run> {
+        let images = [0, 1, 2].map(|index| image(index, true, true)).to_vec();
+        match kind {
+            "done" => Some(Run::Done(Analysis { images })),
+            "failed" => Some(Run::Failed("why".to_owned())),
+            "running" => Some(Run::Running {
+                _task: Task::ready(()),
+            }),
+            _ => None,
+        }
+    }
+
+    #[rstest]
+    #[case::no_group(0, "", None, &[])]
+    #[case::a_group_to_analyse(3, "", None, &[])]
+    #[case::too_small(2, "", None, &["Needs 3 images."])]
+    #[case::running(3, "running", Some(1), &["Analysing…"])]
+    #[case::done(3, "done", None, &["3 streaks."])]
+    #[case::failed(3, "failed", None, &["why"])]
+    #[case::another_runs(3, "", Some(1), &["Analysing group 2…"])]
+    #[case::done_while_another_runs(3, "done", Some(1), &["3 streaks.", "Analysing group 2…"])]
+    #[case::failed_while_another_runs(3, "failed", Some(1), &["why", "Analysing group 2…"])]
+    #[case::too_small_while_another_runs(
+        2, "", Some(0),
+        &["Needs 3 images.", "Analysing group 1…"]
+    )]
+    fn says_what_the_shown_group_has(
+        #[case] count: usize,
+        #[case] kind: &str,
+        #[case] busy: Option<usize>,
+        #[case] lines: &[&str],
+    ) {
+        assert_eq!(status(count, run(kind).as_ref(), busy), lines);
     }
 
     #[test]

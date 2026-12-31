@@ -1,11 +1,15 @@
 //! Every header and pixel in this file is made up.
 
+#[path = "../test-support/made_up_fits.rs"]
+mod made_up_fits;
+
 use std::{
     fs,
     path::{Path, PathBuf},
     sync::atomic::{AtomicUsize, Ordering},
 };
 
+use made_up_fits::fits_bytes;
 use tracker_session::{ErrorCode, Folder, ImageError, SessionError, Unread, open_folder};
 
 /// A new empty folder that is removed at the end of the test.
@@ -41,37 +45,8 @@ fn fits(second: u32) -> Vec<u8> {
 }
 
 fn sized_fits(second: u32, width: usize, height: usize) -> Vec<u8> {
-    let date = format!("'2030-01-02T03:{:02}:{:02}'", 4 + second / 60, second % 60);
-    let (columns, rows) = (width.to_string(), height.to_string());
-    let cards = [
-        ("SIMPLE", "T"),
-        ("BITPIX", "16"),
-        ("NAXIS", "2"),
-        ("NAXIS1", &columns),
-        ("NAXIS2", &rows),
-        ("BZERO", "32768.0"),
-        ("DATE-OBS", &date),
-        ("EXPTIME", "10.0"),
-        ("OBSLAT", "'10.5'"),
-        ("OBSLON", "'20.25'"),
-        ("OBSALT", "'300'"),
-        ("CTYPE1", "'RA---TAN'"),
-        ("CTYPE2", "'DEC--TAN'"),
-        ("CRPIX1", "50.0"),
-        ("CRPIX2", "40.0"),
-        ("CRVAL1", "150.0"),
-        ("CRVAL2", "2.0"),
-        ("CD1_1", "-0.001"),
-        ("CD2_2", "0.001"),
-    ];
-    let mut bytes: Vec<u8> = cards
-        .iter()
-        .flat_map(|(key, value)| format!("{:<80}", format!("{key:<8}= {value:>20}")).into_bytes())
-        .chain(format!("{:<80}", "END").into_bytes())
-        .collect();
-    bytes.resize(2880, b' ');
-    bytes.resize(2880 + (width * height * 2).next_multiple_of(2880), 0x80);
-    bytes
+    let date = format!("2030-01-02T03:{:02}:{:02}", 4 + second / 60, second % 60);
+    fits_bytes([width, height], &date, [50.0, 40.0], |_, _| 128)
 }
 
 fn open(folder: &Path) -> Folder {
