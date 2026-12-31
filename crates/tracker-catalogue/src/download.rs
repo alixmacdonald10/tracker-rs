@@ -1,8 +1,9 @@
-//! Gets the records of a day from Space-Track, with one request that logs in and asks.
+//! Gets the records of a day from Space-Track: it logs in, then asks with the session cookie.
 
 use std::{io::Read, path::Path, time::Duration};
 
 use secrecy::{ExposeSecret, SecretString};
+use ureq::{Agent, Body, http::Response};
 
 use crate::{
     CatalogueError, Day,
@@ -20,6 +21,8 @@ const DAYS_EACH_SIDE: f64 = 5.0;
 /// The most of the reply to a refusal that is read, and the most of it that is shown.
 const MOST_READ_OF_A_REFUSAL: u64 = 4 * 1024;
 const MOST_SHOWN_OF_A_REFUSAL: usize = 300;
+/// A cookie value this long is taken to be a session, and is hidden in a refusal.
+const SHORTEST_SESSION: usize = 8;
 
 /// The login of a Space-Track account. Its debug text holds neither part.
 #[derive(Debug)]
@@ -77,36 +80,27 @@ impl Service {
         let from = day.plus(-DAYS_EACH_SIDE);
         // The end of the range is the start of the day that it names.
         let to = day.plus(DAYS_EACH_SIDE + 1.0);
-        let query = format!(
-            "{address}/basicspacedata/query/class/gp_history/EPOCH/{from}--{to}\
-             /MEAN_MOTION/<4/orderby/NORAD_CAT_ID,EPOCH/format/3le"
-        );
-        let agent: ureq::Agent = ureq::Agent::config_builder()
+        let agent: Agent = Agent::config_builder()
             .timeout_connect(Some(CONNECT_TIMEOUT))
             .timeout_global(Some(self.timeout))
-            // The password goes to this address and no other.
+            // The password and the session go to this address and no other.
             .max_redirects(0)
             .https_only(self.https_only)
             // The reply to a refusal says why, so it is read like any other.
             .http_status_as_error(false)
             .build()
             .into();
+        let session = self.log_in(&agent, login)?;
+        // `%3C` is `<`, which a path cannot hold as it is.
         let mut reply = agent
-            .post(format!("{address}/ajaxauth/login"))
-            .send_form([
-                ("identity", login.user.expose_secret()),
-                ("password", login.password.expose_secret()),
-                ("query", query.as_str()),
-            ])
+            .get(format!(
+                "{address}/basicspacedata/query/class/gp_history/EPOCH/{from}--{to}\
+                 /MEAN_MOTION/%3C4/orderby/NORAD_CAT_ID,EPOCH/format/3le"
+            ))
+            .header("cookie", session.expose_secret())
+            .call()
             .map_err(failed)?;
-        match reply.status().as_u16() {
-            200 => {}
-            401 => return Err(CatalogueError::LoginRefused),
-            status => {
-                let reply = refusal(reply.body_mut().as_reader(), login);
-                return Err(CatalogueError::Status { status, reply });
-            }
-        }
+        accepted(&mut reply, login, session.expose_secret())?;
         let text = reply
             .body_mut()
             .with_config()
@@ -114,6 +108,31 @@ impl Service {
             .read_to_string()
             .map_err(failed)?;
         check(text, day)
+    }
+
+    /// Logs in, and gives the cookies that say so. They are as secret as the password.
+    fn log_in(&self, agent: &Agent, login: &Login) -> Result<SecretString, CatalogueError> {
+        let mut reply = agent
+            .post(format!("{}/ajaxauth/login", self.address))
+            .send_form([
+                ("identity", login.user.expose_secret()),
+                ("password", login.password.expose_secret()),
+            ])
+            .map_err(failed)?;
+        accepted(&mut reply, login, "")?;
+        let cookies: Vec<&str> = reply
+            .headers()
+            .get_all("set-cookie")
+            .iter()
+            .filter_map(|cookie| cookie.to_str().ok()?.split(';').next())
+            .collect();
+        let session = SecretString::from(cookies.join("; "));
+        let text = reply.body_mut().read_to_string().map_err(failed)?;
+        // Space-Track refuses a login with status 200 and this text.
+        if text.contains("\"Login\":\"Failed\"") {
+            return Err(CatalogueError::LoginRefused);
+        }
+        Ok(session)
     }
 }
 
@@ -124,8 +143,25 @@ fn failed(cause: ureq::Error) -> CatalogueError {
     }
 }
 
-/// The start of what Space-Track says with a refusal, as one line that holds no login.
-fn refusal(body: impl Read, login: &Login) -> String {
+/// Passes a reply with status 200. Any other is a refusal.
+fn accepted(
+    reply: &mut Response<Body>,
+    login: &Login,
+    session: &str,
+) -> Result<(), CatalogueError> {
+    match reply.status().as_u16() {
+        200 => Ok(()),
+        401 => Err(CatalogueError::LoginRefused),
+        status => {
+            let reply = refusal(reply.body_mut().as_reader(), login, session);
+            Err(CatalogueError::Status { status, reply })
+        }
+    }
+}
+
+/// The start of what Space-Track says with a refusal, as one line that holds no login and no
+/// session.
+fn refusal(body: impl Read, login: &Login, session: &str) -> String {
     let mut bytes = Vec::new();
     // What arrived is worth showing, even when the rest did not.
     let _ = body.take(MOST_READ_OF_A_REFUSAL).read_to_end(&mut bytes);
@@ -134,8 +170,15 @@ fn refusal(body: impl Read, login: &Login) -> String {
     if text.contains("password=") {
         return String::new();
     }
-    for secret in [&login.user, &login.password] {
-        text = text.replace(secret.expose_secret(), "[hidden]");
+    let sessions = session
+        .split("; ")
+        .filter_map(|cookie| Some(cookie.split_once('=')?.1))
+        .filter(|value| value.len() >= SHORTEST_SESSION);
+    for secret in [login.user.expose_secret(), login.password.expose_secret()]
+        .into_iter()
+        .chain(sessions)
+    {
+        text = text.replace(secret, "[hidden]");
     }
     let words: Vec<&str> = text
         .split(|c: char| c.is_whitespace() || c.is_control())
@@ -150,10 +193,6 @@ fn refusal(body: impl Read, login: &Login) -> String {
 
 /// The reply, when it holds element sets.
 fn check(text: String, day: Day) -> Result<String, CatalogueError> {
-    // Space-Track refuses a login with status 200 and this text.
-    if text.contains("\"Login\":\"Failed\"") {
-        return Err(CatalogueError::LoginRefused);
-    }
     if text.trim().is_empty() {
         return Err(CatalogueError::NoRecords(day));
     }
@@ -164,7 +203,7 @@ fn check(text: String, day: Day) -> Result<String, CatalogueError> {
 }
 
 /// Downloads the element sets around `day` of the objects in high orbits, and saves them in
-/// `folder`. It asks once, so the caller decides whether to try again.
+/// `folder`. It tries once, so the caller decides whether to try again.
 ///
 /// # Errors
 /// Returns a [`CatalogueError`] when Space-Track cannot be reached, refuses the login or has no
@@ -192,48 +231,52 @@ mod tests {
     /// It holds the characters that would split a form that is joined by hand.
     const PASSWORD: &str = "made&up=pass word";
 
-    /// A server on this machine that answers one request.
+    const SESSION: &str = "made-up-session";
+
+    /// A server on this machine that answers a set number of requests.
     struct Fake {
         service: Service,
-        /// The request, when one arrived.
+        /// Each request that arrived.
         asked: mpsc::Receiver<String>,
         /// The connection stays open until this is dropped.
         _open: mpsc::Sender<()>,
     }
 
-    /// Answers one request with `reply`, or with nothing when it is empty.
-    fn serve(reply: String) -> Fake {
+    /// Answers one request with each of `replies` in turn, or with nothing when one is empty.
+    fn serve(replies: Vec<String>) -> Fake {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
         let (sent, asked) = mpsc::channel();
         let (open, done) = mpsc::channel::<()>();
         thread::spawn(move || {
-            let (stream, _) = listener.accept().unwrap();
-            let mut stream = BufReader::new(stream);
-            let (mut request, mut length) = (String::new(), 0);
-            loop {
-                let mut line = String::new();
-                stream.read_line(&mut line).unwrap();
-                if let Some((name, value)) = line.split_once(':')
-                    && name.eq_ignore_ascii_case("content-length")
-                {
-                    length = value.trim().parse().unwrap();
+            for reply in replies {
+                let (stream, _) = listener.accept().unwrap();
+                let mut stream = BufReader::new(stream);
+                let (mut request, mut length) = (String::new(), 0);
+                loop {
+                    let mut line = String::new();
+                    stream.read_line(&mut line).unwrap();
+                    if let Some((name, value)) = line.split_once(':')
+                        && name.eq_ignore_ascii_case("content-length")
+                    {
+                        length = value.trim().parse().unwrap();
+                    }
+                    request.push_str(&line);
+                    if line == "\r\n" {
+                        break;
+                    }
                 }
-                request.push_str(&line);
-                if line == "\r\n" {
-                    break;
+                let mut body = vec![0; length];
+                stream.read_exact(&mut body).unwrap();
+                request.push_str(&String::from_utf8(body).unwrap());
+                sent.send(request).unwrap();
+                if reply.is_empty() {
+                    // It ends when the test drops the sender.
+                    let _ = done.recv();
+                } else {
+                    // The client can stop reading a reply that is too long.
+                    let _ = stream.get_mut().write_all(reply.as_bytes());
                 }
-            }
-            let mut body = vec![0; length];
-            stream.read_exact(&mut body).unwrap();
-            request.push_str(&String::from_utf8(body).unwrap());
-            sent.send(request).unwrap();
-            if reply.is_empty() {
-                // It ends when the test drops the sender.
-                let _ = done.recv();
-            } else {
-                // The client can stop reading a reply that is too long.
-                let _ = stream.get_mut().write_all(reply.as_bytes());
             }
         });
         let service = Service {
@@ -252,6 +295,27 @@ mod tests {
     fn reply(status: &str, body: &str) -> String {
         let length = body.len();
         format!("HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}")
+    }
+
+    /// The reply to a good login.
+    fn logged_in() -> String {
+        format!(
+            "HTTP/1.1 200 OK\r\nSet-Cookie: chocolatechip={SESSION}; path=/; HttpOnly\r\n\
+             Set-Cookie: other=1; Secure\r\nContent-Length: 2\r\nConnection: close\r\n\r\n\"\""
+        )
+    }
+
+    /// A service that accepts the login and answers the query with `query`.
+    fn after_login(query: String) -> Fake {
+        serve(vec![logged_in(), query])
+    }
+
+    fn redirect(to: &Fake) -> String {
+        let to = format!("{}/ajaxauth/login", to.service.address);
+        format!(
+            "HTTP/1.1 307 Temporary Redirect\r\nLocation: {to}\r\n\
+             Content-Length: 0\r\nConnection: close\r\n\r\n"
+        )
     }
 
     fn login() -> Login {
@@ -299,31 +363,52 @@ mod tests {
     }
 
     #[test]
-    fn logs_in_and_asks_for_the_days_around_the_images_in_one_request() {
-        let fake = serve(reply("200 OK", &records()));
+    fn logs_in_and_then_asks_for_the_days_around_the_images() {
+        let fake = after_login(reply("200 OK", &records()));
 
         let text = fake.service.ask(&login(), day()).unwrap();
 
         assert_eq!(text, records());
-        let request = fake.asked.recv().unwrap();
+        let first = fake.asked.recv().unwrap();
         assert!(
-            request.starts_with("POST /ajaxauth/login HTTP/1.1\r\n"),
-            "{request}"
+            first.starts_with("POST /ajaxauth/login HTTP/1.1\r\n"),
+            "{first}"
         );
-        assert_eq!(field(&request, "identity"), USER);
-        assert_eq!(field(&request, "password"), PASSWORD);
-        let address = &fake.service.address;
-        assert_eq!(
-            field(&request, "query"),
-            format!(
-                "{address}/basicspacedata/query/class/gp_history/EPOCH/2029-12-28--2030-01-08\
-                 /MEAN_MOTION/<4/orderby/NORAD_CAT_ID,EPOCH/format/3le"
-            )
+        assert_eq!(field(&first, "identity"), USER);
+        assert_eq!(field(&first, "password"), PASSWORD);
+        assert!(!first.contains("query="), "{first}");
+
+        let second = fake.asked.recv().unwrap();
+        let asked = "GET /basicspacedata/query/class/gp_history/EPOCH/2029-12-28--2030-01-08\
+                     /MEAN_MOTION/%3C4/orderby/NORAD_CAT_ID,EPOCH/format/3le HTTP/1.1\r\n";
+        assert!(second.starts_with(asked), "{second}");
+        let cookie = format!("cookie: chocolatechip={SESSION}; other=1\r\n");
+        assert!(second.to_lowercase().contains(&cookie), "{second}");
+        assert!(
+            !second.contains("made%26up") && !second.contains("identity"),
+            "{second}"
         );
     }
 
     #[rstest]
     #[case::a_refused_login("200 OK", "{\"Login\":\"Failed\"}", ErrorCode::LoginRefused)]
+    #[case::not_allowed("401 Unauthorized", "", ErrorCode::LoginRefused)]
+    #[case::a_failure("500 Internal Server Error", "", ErrorCode::Status)]
+    fn does_not_ask_when_the_login_fails(
+        #[case] status: &str,
+        #[case] body: &str,
+        #[case] code: ErrorCode,
+    ) {
+        let fake = serve(vec![reply(status, body), reply("200 OK", &records())]);
+
+        let error = fake.service.ask(&login(), day()).unwrap_err();
+
+        assert_eq!(error.code(), code, "{error:?}");
+        assert!(fake.asked.try_recv().is_ok());
+        assert!(fake.asked.try_recv().is_err());
+    }
+
+    #[rstest]
     #[case::not_allowed("401 Unauthorized", "", ErrorCode::LoginRefused)]
     #[case::too_many_requests("429 Too Many Requests", "", ErrorCode::Status)]
     #[case::a_failure("500 Internal Server Error", "", ErrorCode::Status)]
@@ -335,7 +420,7 @@ mod tests {
         #[case] body: &str,
         #[case] code: ErrorCode,
     ) {
-        let fake = serve(reply(status, body));
+        let fake = after_login(reply(status, body));
 
         let error = fake.service.ask(&login(), day()).unwrap_err();
 
@@ -364,12 +449,17 @@ mod tests {
     )]
     #[case::nothing("400 Bad Request", String::new(), String::new())]
     #[case::only_so_much_is_read("400 Bad Request", " ".repeat(4096) + "x", String::new())]
+    #[case::with_no_session(
+        "400 Bad Request",
+        format!("session {SESSION} of 1 is old"),
+        "session [hidden] of 1 is old".to_owned()
+    )]
     fn keeps_what_space_track_says_about_a_refusal(
         #[case] status: &str,
         #[case] body: String,
         #[case] kept: String,
     ) {
-        let fake = serve(reply(status, &body));
+        let fake = after_login(reply(status, &body));
 
         let error = fake.service.ask(&login(), day()).unwrap_err();
 
@@ -379,18 +469,26 @@ mod tests {
         assert_eq!(reply, kept);
     }
 
+    #[test]
+    fn keeps_what_space_track_says_about_a_refused_form() {
+        let fake = serve(vec![reply("400 Bad Request", "made up reason")]);
+
+        let error = fake.service.ask(&login(), day()).unwrap_err();
+
+        assert!(
+            matches!(&error, CatalogueError::Status { status: 400, reply } if reply == "made up reason"),
+            "{error:?}"
+        );
+    }
+
     #[rstest]
-    #[case::records("200 OK", records(), Some(1))]
-    #[case::a_refused_login("200 OK", "{\"Login\":\"Failed\"}".to_owned(), None)]
-    fn saves_only_records(
-        #[case] status: &str,
-        #[case] body: String,
-        #[case] saved: Option<usize>,
-    ) {
+    #[case::records(records(), Some(1))]
+    #[case::a_page("<html>busy</html>".to_owned(), None)]
+    fn saves_only_records(#[case] body: String, #[case] saved: Option<usize>) {
         let temporary = TempFolder::new();
         // It does not exist yet, as on a first download.
         let folder = temporary.0.join("catalogue");
-        let fake = serve(reply(status, &body));
+        let fake = after_login(reply("200 OK", &body));
 
         let result = fake.service.download(&login(), day(), &folder);
         let kept = load(&folder, day()).unwrap().map(|objects| objects.len());
@@ -399,13 +497,16 @@ mod tests {
         assert_eq!(kept, saved);
     }
 
-    #[test]
-    fn does_not_send_the_password_on_to_another_address() {
-        let other = serve(reply("200 OK", &records()));
-        let to = format!("{}/ajaxauth/login", other.service.address);
-        let fake = serve(format!(
-            "HTTP/1.1 307 Temporary Redirect\r\nLocation: {to}\r\nContent-Length: 0\r\n\r\n"
-        ));
+    #[rstest]
+    #[case::the_password(false)]
+    #[case::the_session(true)]
+    fn sends_nothing_on_to_another_address(#[case] after_the_login: bool) {
+        let other = serve(vec![reply("200 OK", &records())]);
+        let fake = if after_the_login {
+            after_login(redirect(&other))
+        } else {
+            serve(vec![redirect(&other)])
+        };
 
         let error = fake.service.ask(&login(), day()).unwrap_err();
 
@@ -418,7 +519,7 @@ mod tests {
 
     #[test]
     fn does_not_send_the_password_without_encryption() {
-        let mut fake = serve(reply("200 OK", &records()));
+        let mut fake = serve(vec![logged_in()]);
         fake.service.https_only = true;
 
         let error = fake.service.ask(&login(), day()).unwrap_err();
@@ -437,9 +538,11 @@ mod tests {
         assert_eq!(service.most_bytes, 64 * 1024 * 1024);
     }
 
-    #[test]
-    fn gives_up_on_a_service_that_does_not_answer() {
-        let mut fake = serve(String::new());
+    #[rstest]
+    #[case::to_the_login(vec![String::new()])]
+    #[case::to_the_query(vec![logged_in(), String::new()])]
+    fn gives_up_on_a_service_that_does_not_answer(#[case] replies: Vec<String>) {
+        let mut fake = serve(replies);
         fake.service.timeout = Duration::from_millis(300);
 
         let error = fake.service.ask(&login(), day()).unwrap_err();
@@ -452,7 +555,7 @@ mod tests {
     #[case::past_it(1, Some(ErrorCode::BadReply))]
     fn refuses_a_reply_that_is_too_long(#[case] more: usize, #[case] refused: Option<ErrorCode>) {
         let body = records();
-        let mut fake = serve(reply("200 OK", &body));
+        let mut fake = after_login(reply("200 OK", &body));
         fake.service.most_bytes = (body.len() - more) as u64;
 
         let result = fake.service.ask(&login(), day());
