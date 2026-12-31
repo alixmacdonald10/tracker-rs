@@ -208,6 +208,30 @@ mod tests {
     }
 
     #[test]
+    fn the_faint_part_of_a_high_orbit_starts_at_the_edge_of_the_earth() {
+        let orbit = CircularOrbit {
+            radius_km: 42_164.0,
+            ..orbit()
+        };
+        let path = OrbitPath::of(&orbit, orbit.epoch);
+        let mut camera = Camera::default();
+        // Level with the plane of the orbit, which is where a step of it looks longest.
+        camera.drag(0.0, -20.0 / 0.35);
+
+        let mut farthest: f64 = 0.0;
+        // Many turns, so that the edge falls at many places along a step.
+        for _ in 0..200 {
+            camera.drag(0.1, 0.0);
+            let ring: Vec<Seen> = path.ring.iter().map(|point| camera.see(*point)).collect();
+            for seen in pieces(&ring, true).concat() {
+                farthest = farthest.max(seen.right.hypot(seen.up));
+            }
+        }
+
+        assert!(farthest > 0.9 && farthest < 1.05, "{farthest}");
+    }
+
+    #[test]
     fn the_drawing_reaches_to_the_orbit_or_else_to_the_surface() {
         let orbit = orbit();
 

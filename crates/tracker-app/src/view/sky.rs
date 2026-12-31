@@ -10,7 +10,7 @@ use tracker_session::{CircularOrbit, Instant, earth_angle};
 
 use super::{
     ImageTime, LINE, MUTED, PANEL, PlayPause, SELECTED, StepBack, StepForward, TEXT, Tracker,
-    TurnDown, TurnLeft, TurnRight, TurnUp, ZoomIn, ZoomOut, button,
+    TurnDown, TurnLeft, TurnRight, TurnUp, ZoomIn, ZoomOut, button, disabled_button,
 };
 use crate::{
     camera::Camera,
@@ -227,15 +227,7 @@ impl Tracker {
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_play(cx)))
                 .into_any_element()
         } else {
-            div()
-                .px_2()
-                .py_1()
-                .rounded_md()
-                .border_1()
-                .border_color(rgb(LINE))
-                .text_color(rgb(MUTED))
-                .child("Play")
-                .into_any_element()
+            disabled_button("Play").into_any_element()
         };
         let offset = epoch.map(|_| offset_label(timeline.offset_s()));
         let time = epoch.map(|epoch| utc_label(epoch + seconds(timeline.offset_s())));

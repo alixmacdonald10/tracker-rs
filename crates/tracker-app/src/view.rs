@@ -322,16 +322,7 @@ impl Tracker {
             .child(
                 div()
                     .p_2()
-                    .child(
-                        div()
-                            .px_2()
-                            .py_1()
-                            .rounded_md()
-                            .border_1()
-                            .border_color(rgb(LINE))
-                            .text_color(rgb(MUTED))
-                            .child("Analyse"),
-                    )
+                    .child(disabled_button("Analyse"))
                     .child(div().pt_1().text_color(rgb(MUTED)).child(why_not)),
             )
     }
@@ -490,6 +481,18 @@ fn button(
         .border_1()
         .border_color(rgb(LINE));
     selectable(button, selected).child(label.into())
+}
+
+/// A button that does nothing now.
+fn disabled_button(label: &'static str) -> Div {
+    div()
+        .px_2()
+        .py_1()
+        .rounded_md()
+        .border_1()
+        .border_color(rgb(LINE))
+        .text_color(rgb(MUTED))
+        .child(label)
 }
 
 /// Colours `element` as selected, or else gives it a hover colour. A selected element has no
