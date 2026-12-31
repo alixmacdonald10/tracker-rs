@@ -40,13 +40,17 @@ def describe(path: Path) -> dict:
         "width": width,
         "height": height,
         "pixel_sum": int(values.sum()),
-        "pixel_ordered_sum": int((values * order).sum()),  # changes when pixels swap places
+        # This sum changes when two pixels swap places.
+        "pixel_ordered_sum": int((values * order).sum()),
         "latitude_deg": latitude,
         "longitude_deg": (longitude + 180) % 360 - 180,
         "altitude_m": altitude,
         "start_unix_s": float(Time(header["DATE-OBS"], scale="utc").unix),
         "exposure_s": float(header["EXPTIME"]),
-        "sky": [[x, y, float(a), float(d)] for (x, y), a, d in zip(grid, ra, dec, strict=True)],
+        "sky": [
+            [x, y, float(a), float(d)]
+            for (x, y), a, d in zip(grid, ra, dec, strict=True)
+        ],
     }
 
 

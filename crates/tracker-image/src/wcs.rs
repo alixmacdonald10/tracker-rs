@@ -59,7 +59,14 @@ impl Wcs {
             [cell("CD2_1")?, cell("CD2_2")?],
         ];
         if matrix[0][0] * matrix[1][1] - matrix[0][1] * matrix[1][0] == 0.0 {
-            return Err(ImageError::MissingKeyword("CD1_1"));
+            let has_matrix = ["CD1_1", "CD1_2", "CD2_1", "CD2_2"]
+                .iter()
+                .any(|card| header.get(card).is_some());
+            return Err(if has_matrix {
+                ImageError::BadKeyword("CD1_1")
+            } else {
+                ImageError::MissingKeyword("CD1_1")
+            });
         }
 
         Ok(Self {
