@@ -11,6 +11,9 @@ pub enum ErrorCode {
     UnsupportedPixels = 1005,
     UnsupportedProjection = 1006,
     Truncated = 1007,
+    ModelOpen = 1008,
+    BadModel = 1009,
+    ModelRun = 1010,
 }
 
 #[derive(Debug, Error)]
@@ -44,5 +47,56 @@ impl ImageError {
             Self::UnsupportedProjection => ErrorCode::UnsupportedProjection,
             Self::Truncated => ErrorCode::Truncated,
         }
+    }
+}
+
+/// Why the streak model cannot be used.
+#[derive(Debug, Error)]
+pub enum DetectError {
+    #[error("cannot open the model file")]
+    ModelOpen(#[source] std::io::Error),
+    #[error("not a usable streak model: {0}")]
+    BadModel(String),
+    #[error("the model did not run: {0}")]
+    ModelRun(String),
+}
+
+impl DetectError {
+    /// The stable code of this error.
+    #[must_use]
+    pub fn code(&self) -> ErrorCode {
+        match self {
+            Self::ModelOpen(_) => ErrorCode::ModelOpen,
+            Self::BadModel(_) => ErrorCode::BadModel,
+            Self::ModelRun(_) => ErrorCode::ModelRun,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
+
+    use super::*;
+
+    // Other programs act on these numbers, so a change of one is a break.
+    #[rstest]
+    #[case(ImageError::Open(std::io::Error::other("")), 1001)]
+    #[case(ImageError::NotFits(None), 1002)]
+    #[case(ImageError::MissingKeyword("A"), 1003)]
+    #[case(ImageError::BadKeyword("A"), 1004)]
+    #[case(ImageError::UnsupportedPixels, 1005)]
+    #[case(ImageError::UnsupportedProjection, 1006)]
+    #[case(ImageError::Truncated, 1007)]
+    fn image_codes(#[case] error: ImageError, #[case] code: u32) {
+        assert_eq!(error.code() as u32, code);
+    }
+
+    #[rstest]
+    #[case(DetectError::ModelOpen(std::io::Error::other("")), 1008)]
+    #[case(DetectError::BadModel(String::new()), 1009)]
+    #[case(DetectError::ModelRun(String::new()), 1010)]
+    fn model_codes(#[case] error: DetectError, #[case] code: u32) {
+        assert_eq!(error.code() as u32, code);
     }
 }

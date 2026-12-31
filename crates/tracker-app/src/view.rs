@@ -1,10 +1,10 @@
 //! The window: the groups of the open folder, the images of one group, and the globe.
 
+mod analysis;
 mod sky;
 
 use std::{
     collections::HashMap,
-    error::Error as _,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -18,7 +18,10 @@ use tracker_session::{
     Folder, Group, Image, ImageError, ImageFile, Unread, Unreadable, open_folder,
 };
 
-use self::sky::Sky;
+use self::{
+    analysis::{Run, full_text},
+    sky::Sky,
+};
 use crate::picture::picture;
 
 actions!(
@@ -39,7 +42,10 @@ actions!(
         TurnUp,
         TurnDown,
         ZoomIn,
-        ZoomOut
+        ZoomOut,
+        Analyse,
+        ToggleBox,
+        ToggleStreak
     ]
 );
 
@@ -47,8 +53,6 @@ actions!(
 const NO_SKY: &str = "no sky coordinates in the header (plate-solve the image first)";
 /// What the window says when a header gives its sky coordinates in no form that is read.
 const NO_MATRIX: &str = "the header has no CD matrix, the only form of plate solution that is read";
-/// The fewest images that an analysis can use.
-const FEWEST_IMAGES: usize = 3;
 /// About three rows of image tabs. More rows scroll, so that the picture keeps its space.
 const TABS_MAX_HEIGHT: f32 = 92.0;
 /// The least width for the name of the file under the picture.
@@ -99,6 +103,10 @@ pub struct Tracker {
     reading: Task<()>,
     /// The globe and the time.
     sky: Sky,
+    /// The analysis of each group of the open folder that was asked for.
+    analyses: HashMap<usize, Run>,
+    show_boxes: bool,
+    show_streaks: bool,
 }
 
 impl Tracker {
@@ -114,6 +122,9 @@ impl Tracker {
             tab_list: ScrollHandle::new(),
             reading: Task::ready(()),
             sky: Sky::default(),
+            analyses: HashMap::new(),
+            show_boxes: true,
+            show_streaks: true,
         }
     }
 
@@ -121,6 +132,7 @@ impl Tracker {
     pub fn open(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.drop_pictures(window, cx);
         self.reset_time();
+        self.analyses.clear();
         self.state = State::Reading;
         self.shown = Shown::default();
         self.group_list.scroll_to_item(0);
@@ -135,10 +147,7 @@ impl Tracker {
             let _ = this.update(cx, |this, cx| {
                 this.state = match read {
                     Ok(folder) => State::Open(path, folder),
-                    Err(error) => State::Failed(match error.source() {
-                        Some(cause) => format!("{error}: {cause}"),
-                        None => error.to_string(),
-                    }),
+                    Err(error) => State::Failed(full_text(&error)),
                 };
                 this.load_shown(cx);
                 cx.notify();
@@ -168,6 +177,7 @@ impl Tracker {
                 Ok(Err(cause)) => {
                     this.drop_pictures(window, cx);
                     this.reset_time();
+                    this.analyses.clear();
                     this.state = State::Failed(format!("cannot show the folder dialog: {cause}"));
                     cx.notify();
                 }
@@ -296,11 +306,6 @@ impl Tracker {
                         .child(format!("{count} image{plural}")),
                 )
         });
-        let why_not = match self.shown_group().len() {
-            0 => "",
-            count if count < FEWEST_IMAGES => "Needs 3 images.",
-            _ => "Not built yet.",
-        };
         div()
             .flex()
             .flex_col()
@@ -319,12 +324,7 @@ impl Tracker {
                     .track_scroll(&self.group_list)
                     .children(rows),
             )
-            .child(
-                div()
-                    .p_2()
-                    .child(disabled_button("Analyse"))
-                    .child(div().pt_1().text_color(rgb(MUTED)).child(why_not)),
-            )
+            .child(self.analyse_panel(cx))
     }
 
     fn image_panel(&self, root: &Path, cx: &mut Context<Self>) -> Div {
@@ -381,7 +381,16 @@ impl Tracker {
                             .children(tabs),
                     ),
             )
-            .child(div().relative().flex_1().min_h_0().mx_2().child(picture))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .mx_2()
+                    .child(picture)
+                    .children(self.marks()),
+            )
+            .child(self.switches(cx))
             .child(
                 div()
                     .flex()
@@ -395,6 +404,10 @@ impl Tracker {
                             .flex_none()
                             .child(format!("{}   {} s exposure", file.start, file.exposure_s))
                     }))
+                    .children(
+                        self.not_used()
+                            .then(|| div().flex_none().child("not used in the analysis")),
+                    )
                     .children(file.map(|file| {
                         path_text(name_in(root, &file.path))
                             .flex_1()
@@ -436,6 +449,9 @@ impl Render for Tracker {
             .on_action(cx.listener(|_, _: &OpenFolder, window, cx| {
                 Self::choose_folder(window, cx);
             }))
+            .on_action(cx.listener(|this, _: &Analyse, _, cx| this.start_analysis(cx)))
+            .on_action(cx.listener(Self::toggle_box))
+            .on_action(cx.listener(Self::toggle_streak))
             .on_action(cx.listener(|this, _: &PreviousGroup, window, cx| {
                 this.step_group(-1, window, cx);
             }))

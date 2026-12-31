@@ -3,6 +3,7 @@
 mod camera;
 mod coastlines;
 mod globe;
+mod overlay;
 mod picture;
 mod timeline;
 mod view;
@@ -13,8 +14,9 @@ use gpui::{
 };
 
 use view::{
-    ImageTime, NextGroup, NextImage, OpenFolder, PlayPause, PreviousGroup, PreviousImage, Quit,
-    StepBack, StepForward, Tracker, TurnDown, TurnLeft, TurnRight, TurnUp, ZoomIn, ZoomOut,
+    Analyse, ImageTime, NextGroup, NextImage, OpenFolder, PlayPause, PreviousGroup, PreviousImage,
+    Quit, StepBack, StepForward, ToggleBox, ToggleStreak, Tracker, TurnDown, TurnLeft, TurnRight,
+    TurnUp, ZoomIn, ZoomOut,
 };
 
 fn main() {
@@ -39,6 +41,9 @@ fn start(cx: &mut App) {
         KeyBinding::new("shift-down", TurnDown, None),
         KeyBinding::new("=", ZoomIn, None),
         KeyBinding::new("-", ZoomOut, None),
+        KeyBinding::new("a", Analyse, None),
+        KeyBinding::new("b", ToggleBox, None),
+        KeyBinding::new("s", ToggleStreak, None),
     ]);
     cx.on_action(|_: &Quit, cx| cx.quit());
     cx.set_menus([Menu::new("Tracker").items([

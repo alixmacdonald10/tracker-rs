@@ -1,0 +1,330 @@
+//! The Analyse button, what it says, the two switches and the marks on the picture.
+
+use std::{error::Error, path::Path};
+
+use gpui::{Context, Div, Task, div, prelude::*, rgb};
+use tracker_session::{Analysis, Settings, analyse, images_used};
+
+use super::{MUTED, Picture, ToggleBox, ToggleStreak, Tracker, button, disabled_button};
+use crate::overlay::{Overlay, overlay};
+
+// TODO: read the settings from a file in a standard directory (on macOS
+// `~/Library/Application Support/tracker/`), not from the folder that the app runs from.
+const SETTINGS_FILE: &str = "tracker.toml";
+/// The most room for what the analysis says. Longer text scrolls.
+const STATUS_MAX_HEIGHT: f32 = 160.0;
+
+/// The analysis of one group.
+pub(super) enum Run {
+    /// Dropping the task drops the result. Work that has started still runs to its end.
+    Running {
+        _task: Task<()>,
+    },
+    Done(Analysis),
+    Failed(String),
+}
+
+impl Tracker {
+    /// The group whose analysis runs now.
+    fn analysing(&self) -> Option<usize> {
+        self.analyses
+            .iter()
+            .find(|(_, run)| matches!(run, Run::Running { .. }))
+            .map(|(&group, _)| group)
+    }
+
+    /// Analyses the shown group, unless it is too small or an analysis runs.
+    pub(super) fn start_analysis(&mut self, cx: &mut Context<Self>) {
+        let images = self.shown_group().to_vec();
+        if images_used(images.len()).is_none() || self.analysing().is_some() {
+            return;
+        }
+        let group = self.shown.group;
+        let made = cx.background_executor().spawn(async move {
+            let settings =
+                Settings::load(Path::new(SETTINGS_FILE)).map_err(|cause| full_text(&cause))?;
+            analyse(&images, &settings).map_err(|cause| full_text(&cause))
+        });
+        let task = cx.spawn(async move |this, cx| {
+            let made = made.await;
+            // An error here means that the window is closed, so there is nothing to show.
+            let _ = this.update(cx, |this, cx| {
+                let run = match made {
+                    Ok(analysis) => Run::Done(analysis),
+                    Err(why) => Run::Failed(why),
+                };
+                this.analyses.insert(group, run);
+                cx.notify();
+            });
+        });
+        self.analyses.insert(group, Run::Running { _task: task });
+        cx.notify();
+    }
+
+    /// The button, and above it what the analysis of the shown group says.
+    pub(super) fn analyse_panel(&self, cx: &mut Context<Self>) -> Div {
+        let count = self.shown_group().len();
+        let busy = self.analysing();
+        let lines = match (count, self.analyses.get(&self.shown.group), busy) {
+            (0, ..) => Vec::new(),
+            (_, Some(Run::Running { .. }), _) => vec!["Analysing…".to_owned()],
+            (_, _, Some(other)) => vec![format!("Analysing group {}…", other + 1)],
+            (_, Some(Run::Done(analysis)), _) => summary(analysis, count),
+            (_, Some(Run::Failed(why)), _) => vec![why.clone()],
+            _ if images_used(count).is_none() => vec!["Needs 3 images.".to_owned()],
+            _ => Vec::new(),
+        };
+        let press = if images_used(count).is_some() && busy.is_none() {
+            button("analyse", "Analyse", false)
+                .on_click(cx.listener(|this, _, _, cx| this.start_analysis(cx)))
+                .into_any_element()
+        } else {
+            disabled_button("Analyse").into_any_element()
+        };
+        // The button is below the text, so that it does not move when the text changes.
+        div()
+            .p_2()
+            .child(
+                div()
+                    .id("status")
+                    .pb_1()
+                    .max_h(gpui::px(STATUS_MAX_HEIGHT))
+                    .overflow_y_scroll()
+                    .text_color(rgb(MUTED))
+                    .children(lines.into_iter().map(|line| div().child(line))),
+            )
+            .child(press)
+    }
+
+    /// The two switches for what is drawn on the picture.
+    pub(super) fn switches(&self, cx: &mut Context<Self>) -> Div {
+        let mark = |on: bool| if on { "☑" } else { "☐" };
+        div()
+            .flex()
+            .flex_wrap()
+            .gap_2()
+            .px_2()
+            .pt_2()
+            .child(
+                button(
+                    "boxes",
+                    format!("{} model box", mark(self.show_boxes)),
+                    false,
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.toggle_box(&ToggleBox, window, cx);
+                })),
+            )
+            .child(
+                button(
+                    "streaks",
+                    format!("{} measured streak", mark(self.show_streaks)),
+                    false,
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.toggle_streak(&ToggleStreak, window, cx);
+                })),
+            )
+    }
+
+    pub(super) fn toggle_box(
+        &mut self,
+        _: &ToggleBox,
+        _: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_boxes = !self.show_boxes;
+        cx.notify();
+    }
+
+    pub(super) fn toggle_streak(
+        &mut self,
+        _: &ToggleStreak,
+        _: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_streaks = !self.show_streaks;
+        cx.notify();
+    }
+
+    /// The analysis of the shown group, when it is done.
+    fn shown_analysis(&self) -> Option<&Analysis> {
+        match self.analyses.get(&self.shown.group) {
+            Some(Run::Done(analysis)) => Some(analysis),
+            _ => None,
+        }
+    }
+
+    /// The box and the streak of the shown image, as far as the switches show them. There is
+    /// nothing to draw them on until the picture is ready.
+    pub(super) fn marks(&self) -> Option<impl IntoElement> {
+        if !matches!(
+            self.pictures.get(&self.shown.image),
+            Some(Picture::Ready(_))
+        ) {
+            return None;
+        }
+        let image = self
+            .shown_analysis()?
+            .images
+            .iter()
+            .find(|image| image.index == self.shown.image)?;
+        Some(overlay(Overlay {
+            width: image.width,
+            height: image.height,
+            detection: image.detection.filter(|_| self.show_boxes),
+            streak: image.streak.filter(|_| self.show_streaks),
+            filled_in: image.detection.is_none(),
+        }))
+    }
+
+    /// Whether the analysis of the shown group left out the shown image.
+    pub(super) fn not_used(&self) -> bool {
+        self.shown_analysis().is_some_and(|analysis| {
+            analysis
+                .images
+                .iter()
+                .all(|image| image.index != self.shown.image)
+        })
+    }
+}
+
+/// What the window says about an analysis of a group of `count` images.
+fn summary(analysis: &Analysis, count: usize) -> Vec<String> {
+    let streaks = analysis.streaks();
+    let mut lines = vec![match streaks {
+        0 => "No streak found.".to_owned(),
+        found => format!("{found} streaks."),
+    }];
+    if streaks > 0 {
+        for image in &analysis.images {
+            let number = image.index + 1;
+            match (&image.detection, &image.streak) {
+                (None, Some(_)) => lines.push(format!("Image {number}: filled in, not detected.")),
+                (_, None) => lines.push(format!("Image {number}: nothing was measured.")),
+                (Some(_), Some(_)) => {}
+            }
+        }
+    }
+    if count > analysis.images.len() {
+        let used: Vec<String> = analysis
+            .images
+            .iter()
+            .map(|image| (image.index + 1).to_string())
+            .collect();
+        lines.push(format!("Used images {} of {count}.", used.join(", ")));
+    }
+    lines
+}
+
+/// The message of `error` and of each of its causes.
+pub(super) fn full_text(error: &dyn Error) -> String {
+    let mut text = error.to_string();
+    let mut cause = error.source();
+    while let Some(next) = cause {
+        text = format!("{text}: {next}");
+        cause = next.source();
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
+    use tracker_session::{Detection, Measured, Streak};
+
+    use super::*;
+
+    /// A measured image at `index`, with a box or not and a streak or not.
+    fn image(index: usize, found: bool, measured: bool) -> Measured {
+        Measured {
+            index,
+            width: 100,
+            height: 100,
+            detection: found.then_some(Detection {
+                left: 1.0,
+                top: 1.0,
+                right: 2.0,
+                bottom: 2.0,
+                confidence: 0.8,
+            }),
+            streak: measured.then_some(Streak {
+                start: [1.0, 1.0],
+                end: [2.0, 2.0],
+                strength: 3.0,
+            }),
+        }
+    }
+
+    #[rstest]
+    #[case::three(
+        [(true, true), (true, true), (true, true)], 3,
+        &["3 streaks."]
+    )]
+    #[case::filled_in(
+        [(true, true), (false, true), (true, true)], 3,
+        &["3 streaks.", "Image 2: filled in, not detected."]
+    )]
+    #[case::nothing_there(
+        [(true, true), (true, true), (false, false)], 3,
+        &["2 streaks.", "Image 3: nothing was measured."]
+    )]
+    #[case::a_box_with_no_line(
+        [(true, false), (true, true), (true, true)], 3,
+        &["2 streaks.", "Image 1: nothing was measured."]
+    )]
+    #[case::no_streak(
+        [(false, false), (false, false), (false, false)], 3,
+        &["No streak found."]
+    )]
+    fn says_what_was_found(
+        #[case] images: [(bool, bool); 3],
+        #[case] count: usize,
+        #[case] lines: &[&str],
+    ) {
+        let images = images
+            .into_iter()
+            .enumerate()
+            .map(|(index, (found, measured))| image(index, found, measured))
+            .collect();
+
+        assert_eq!(summary(&Analysis { images }, count), lines);
+    }
+
+    #[test]
+    fn a_large_group_says_which_images_were_used() {
+        let images = [0, 2, 4].map(|index| image(index, true, true)).to_vec();
+
+        assert_eq!(
+            summary(&Analysis { images }, 5),
+            ["3 streaks.", "Used images 1, 3, 5 of 5."]
+        );
+    }
+
+    /// An error with a name and, or not, a cause.
+    #[derive(Debug)]
+    struct Named(&'static str, Option<Box<Named>>);
+
+    impl std::fmt::Display for Named {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(self.0)
+        }
+    }
+
+    impl Error for Named {
+        fn source(&self) -> Option<&(dyn Error + 'static)> {
+            self.1
+                .as_deref()
+                .map(|cause| cause as &(dyn Error + 'static))
+        }
+    }
+
+    #[test]
+    fn an_error_is_told_with_all_of_its_causes() {
+        let third = Named("third", None);
+        let second = Named("second", Some(Box::new(third)));
+        let first = Named("first", Some(Box::new(second)));
+
+        assert_eq!(full_text(&first), "first: second: third");
+    }
+}

@@ -1,4 +1,6 @@
 /target
+# Local settings. They can name a folder of your own.
+/tracker.toml
 .DS_Store
 
 # The model file stays out of this repository (docs/adr/0002).
