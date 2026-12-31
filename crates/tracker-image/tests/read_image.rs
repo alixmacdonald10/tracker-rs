@@ -100,6 +100,24 @@ fn image(header: &Header) -> Image {
     result.unwrap()
 }
 
+/// Other code tells the errors apart by these numbers, so they never change.
+#[test]
+fn error_codes_keep_their_numbers() {
+    let numbers = [
+        (ErrorCode::Open, 1001),
+        (ErrorCode::NotFits, 1002),
+        (ErrorCode::MissingKeyword, 1003),
+        (ErrorCode::BadKeyword, 1004),
+        (ErrorCode::UnsupportedPixels, 1005),
+        (ErrorCode::UnsupportedProjection, 1006),
+        (ErrorCode::Truncated, 1007),
+    ];
+
+    for (code, number) in numbers {
+        assert_eq!(code as u32, number, "{code:?}");
+    }
+}
+
 #[test]
 fn reads_unsigned_pixels_row_by_row() {
     let pixels = [0, 1, 32_767, 32_768, 65_534, 65_535];
@@ -198,6 +216,18 @@ fn reads_the_other_site_keywords_and_wraps_an_east_longitude() {
 )]
 #[case::no_reference_value(Header::valid().remove("CRVAL1"), ErrorCode::MissingKeyword)]
 #[case::no_matrix(Header::valid().remove("CD1_1").remove("CD2_2"), ErrorCode::MissingKeyword)]
+// A matrix with a card in it is there, so it is bad and not missing.
+#[case::matrix_of_zeros(Header::valid().set("CD1_1", "0.0").set("CD2_2", "0.0"), ErrorCode::BadKeyword)]
+#[case::matrix_with_only_cd1_1(Header::valid().remove("CD2_2"), ErrorCode::BadKeyword)]
+#[case::matrix_with_only_cd1_2(
+    Header::valid().remove("CD1_1").remove("CD2_2").set("CD1_2", "0.001"),
+    ErrorCode::BadKeyword
+)]
+#[case::matrix_with_only_cd2_1(
+    Header::valid().remove("CD1_1").remove("CD2_2").set("CD2_1", "0.001"),
+    ErrorCode::BadKeyword
+)]
+#[case::matrix_with_only_cd2_2(Header::valid().remove("CD1_1"), ErrorCode::BadKeyword)]
 #[case::second_axis_distortion_on_a_plain_tangent_plane(
     Header::valid().set("PV2_0", "0.5"),
     ErrorCode::UnsupportedProjection
@@ -212,7 +242,7 @@ fn reads_the_other_site_keywords_and_wraps_an_east_longitude() {
 )]
 #[case::matrix_that_flattens_the_image(
     Header::valid().set("CD1_1", "0.001").set("CD1_2", "0.001").set("CD2_1", "0.001").set("CD2_2", "0.001"),
-    ErrorCode::MissingKeyword
+    ErrorCode::BadKeyword
 )]
 fn rejects_a_bad_header(#[case] header: Header, #[case] code: ErrorCode) {
     let result = read(&header);
