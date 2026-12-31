@@ -234,6 +234,9 @@ training images allow you to publish.
 - An uncertainty cloud.
 - Several objects in one image.
 - Windows and Linux. The libraries support them, but nothing has been built there.
+- Load all the images of a group when you choose the group, so that you can move between them
+  with no wait. Now each image loads when you first show it. Load the shown image first, and limit
+  how many the app holds: a large group of large images can need gigabytes of memory.
 
 ## Not doing
 
