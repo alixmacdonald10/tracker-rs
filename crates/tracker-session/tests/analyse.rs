@@ -86,8 +86,8 @@ impl Night {
         let mut groups = open_folder(&folder.0).unwrap().groups;
         assert_eq!(groups.len(), 1);
         let settings = Settings {
-            confidence: 0.3,
             model,
+            ..Settings::default()
         };
         Self {
             group: groups.remove(0),

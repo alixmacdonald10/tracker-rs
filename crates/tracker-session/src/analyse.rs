@@ -1,7 +1,8 @@
 //! Finds the streaks of a group: the model finds boxes, the boxes that move steadily are the
 //! object, and a line fit measures each of its streaks.
 
-use tracker_image::{Detection, Detector, Image, Seed, SkyPosition, Streak};
+use tracker_image::{Detection, Detector, Image, Seed, Site, SkyPosition, Streak, Wcs};
+use tracker_orbit::Instant;
 
 use crate::{
     AnalyseError, ImageFile, Settings,
@@ -24,6 +25,16 @@ const BESIDE_PX: f64 = 10.0;
 /// The part of the expected length that a line beside the expected place can differ by.
 const LENGTH_BESIDE: f64 = 0.2;
 
+/// Where and when an image was taken, and where its pixels are on the sky.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shot {
+    pub site: Site,
+    /// The start of the exposure (UTC).
+    pub start: Instant,
+    pub exposure_s: f64,
+    pub wcs: Wcs,
+}
+
 /// What the analysis says about one image.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Measured {
@@ -35,6 +46,8 @@ pub struct Measured {
     pub detection: Option<Detection>,
     /// The measured line of the object. `None` when there is none to measure.
     pub streak: Option<Streak>,
+    /// `None` only for a result that is not from a file.
+    pub shot: Option<Shot>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -107,6 +120,12 @@ fn measure(images: &[(usize, Image)], boxes: &[Vec<Detection>]) -> Analysis {
             height: image.height,
             detection: None,
             streak: None,
+            shot: Some(Shot {
+                site: image.site,
+                start: image.start,
+                exposure_s: image.exposure_s,
+                wcs: image.wcs.clone(),
+            }),
         })
         .collect();
     let nothing = Analysis {
@@ -253,16 +272,13 @@ fn centre_of(image: &Image) -> SkyPosition {
 }
 
 #[cfg(test)]
-#[path = "../test-support/made_up_fits.rs"]
-mod made_up_fits;
-
-#[cfg(test)]
 mod tests {
     use std::io::Cursor;
 
     use rstest::rstest;
 
-    use super::{made_up_fits::fits_bytes, *};
+    use super::*;
+    use crate::made_up_fits::fits_bytes;
 
     const WIDTH: usize = 640;
     const HEIGHT: usize = 480;
@@ -374,6 +390,12 @@ mod tests {
             assert_eq!((measured.width, measured.height), (WIDTH, HEIGHT));
             assert_eq!(measured.detection, Some(found(middle)));
             assert!(is_line(measured.streak, middle), "{measured:?}");
+            let shot = measured.shot.as_ref().unwrap();
+            let image = &images()
+                .remove(usize::from(index > 2) + usize::from(index > 5))
+                .1;
+            assert_eq!((shot.start, shot.exposure_s), (image.start, 10.0));
+            assert_eq!((shot.site, &shot.wcs), (image.site, &image.wcs));
         }
     }
 

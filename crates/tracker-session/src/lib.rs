@@ -1,18 +1,28 @@
-//! Turn a folder of images into groups, and a group into streaks. Candidates and orbits come
-//! later.
+//! Turn a folder of images into groups, a group into streaks, and streaks into catalogue
+//! candidates. Fitted orbits come later.
 
 mod analyse;
 mod error;
 mod folder;
 mod group;
+mod identify;
 mod settings;
 mod track;
 
+#[cfg(test)]
+#[path = "../../tracker-catalogue/test-support/made_up_elements.rs"]
+mod made_up_elements;
+#[cfg(test)]
+#[path = "../test-support/made_up_fits.rs"]
+mod made_up_fits;
+
 pub(crate) use analyse::IMAGES_USED;
-pub use analyse::{Analysis, Measured, analyse, images_used};
+pub use analyse::{Analysis, Measured, Shot, analyse, images_used};
 pub use error::{AnalyseError, ErrorCode, SessionError, SettingsError, Unread};
 pub use folder::{Folder, Unreadable, open_folder};
 pub use group::{Group, ImageFile, group};
+pub use identify::{Identification, Place, Search, identify};
 pub use settings::Settings;
+pub use tracker_catalogue::{Candidate, CatalogueError, Day, Limits, Login, Orbit, download};
 pub use tracker_image::{Detection, Image, ImageError, SkyPosition, Streak, stretch};
 pub use tracker_orbit::{CircularOrbit, Duration, EARTH_RADIUS_KM, Instant, earth_angle};

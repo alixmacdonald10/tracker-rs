@@ -24,10 +24,10 @@ _Avoid_: Trail, track
 ### Identification
 
 **Candidate**:
-A catalogue object that could explain the **Streaks** of a **Group**.
+A catalogue object near the **Streaks** of a **Group**, listed as a possible explanation.
 
 **Match**:
-The best **Candidate** that is within the position and speed limits.
+The nearest **Candidate** that is within the position and motion limits.
 
 **Unknown object**:
 An object that has no **Match**.

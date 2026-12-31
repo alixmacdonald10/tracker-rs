@@ -3,9 +3,12 @@
 use std::{error::Error, path::Path};
 
 use gpui::{Context, Div, Task, div, prelude::*, rgb};
-use tracker_session::{Analysis, Settings, analyse, images_used};
+use tracker_session::{Analysis, Settings, analyse, identify, images_used};
 
-use super::{MUTED, Picture, ToggleBox, ToggleStreak, Tracker, button, disabled_button};
+use super::{
+    MUTED, Picture, ToggleBox, ToggleCatalogue, ToggleStreak, Tracker, button,
+    candidates::Catalogue, disabled_button,
+};
 use crate::overlay::{Overlay, overlay};
 
 // TODO: read the settings from a file in a standard directory (on macOS
@@ -20,7 +23,7 @@ pub(super) enum Run {
     Running {
         _task: Task<()>,
     },
-    Done(Analysis),
+    Done(Analysis, Catalogue),
     Failed(String),
 }
 
@@ -41,16 +44,17 @@ impl Tracker {
         }
         let group = self.shown.group;
         let made = cx.background_executor().spawn(async move {
-            let settings =
-                Settings::load(Path::new(SETTINGS_FILE)).map_err(|cause| full_text(&cause))?;
-            analyse(&images, &settings).map_err(|cause| full_text(&cause))
+            let settings = load_settings()?;
+            let analysis = analyse(&images, &settings).map_err(|cause| full_text(&cause))?;
+            let found = identify(&analysis, &settings);
+            Ok::<_, String>((analysis, found))
         });
         let task = cx.spawn(async move |this, cx| {
             let made = made.await;
             // An error here means that the window is closed, so there is nothing to show.
             let _ = this.update(cx, |this, cx| {
                 let run = match made {
-                    Ok(analysis) => Run::Done(analysis),
+                    Ok((analysis, found)) => Run::Done(analysis, Catalogue::Found(found)),
                     Err(why) => Run::Failed(why),
                 };
                 this.analyses.insert(group, run);
@@ -117,6 +121,26 @@ impl Tracker {
                     this.toggle_streak(&ToggleStreak, window, cx);
                 })),
             )
+            .child(
+                button(
+                    "places",
+                    format!("{} catalogue position", mark(self.show_catalogue)),
+                    false,
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.toggle_catalogue(&ToggleCatalogue, window, cx);
+                })),
+            )
+    }
+
+    pub(super) fn toggle_catalogue(
+        &mut self,
+        _: &ToggleCatalogue,
+        _: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_catalogue = !self.show_catalogue;
+        cx.notify();
     }
 
     pub(super) fn toggle_box(
@@ -142,13 +166,13 @@ impl Tracker {
     /// The analysis of the shown group, when it is done.
     fn shown_analysis(&self) -> Option<&Analysis> {
         match self.analyses.get(&self.shown.group) {
-            Some(Run::Done(analysis)) => Some(analysis),
+            Some(Run::Done(analysis, _)) => Some(analysis),
             _ => None,
         }
     }
 
-    /// The box and the streak of the shown image, as far as the switches show them. There is
-    /// nothing to draw them on until the picture is ready.
+    /// The marks of the shown image, as far as the switches show them. There is nothing to
+    /// draw them on until the picture is ready.
     pub(super) fn marks(&self) -> Option<impl IntoElement> {
         if !matches!(
             self.pictures.get(&self.shown.image),
@@ -166,6 +190,10 @@ impl Tracker {
             height: image.height,
             detection: image.detection.filter(|_| self.show_boxes),
             streak: image.streak.filter(|_| self.show_streaks),
+            catalogue: self
+                .shown_place()
+                .filter(|_| self.show_catalogue)
+                .map(|place| place.ends),
             filled_in: image.detection.is_none(),
         }))
     }
@@ -187,7 +215,7 @@ fn status(count: usize, run: Option<&Run>, busy: Option<usize>) -> Vec<String> {
     let mut lines = match run {
         _ if count == 0 => return Vec::new(),
         Some(Run::Running { .. }) => return vec!["Analysing…".to_owned()],
-        Some(Run::Done(analysis)) => summary(analysis, count),
+        Some(Run::Done(analysis, _)) => summary(analysis, count),
         Some(Run::Failed(why)) => vec![why.clone()],
         None if images_used(count).is_none() => vec!["Needs 3 images.".to_owned()],
         None => Vec::new(),
@@ -223,6 +251,11 @@ fn summary(analysis: &Analysis, count: usize) -> Vec<String> {
         lines.push(format!("Used images {} of {count}.", used.join(", ")));
     }
     lines
+}
+
+/// The settings of the settings file, or the defaults.
+pub(super) fn load_settings() -> Result<Settings, String> {
+    Settings::load(Path::new(SETTINGS_FILE)).map_err(|cause| full_text(&cause))
 }
 
 /// The message of `error` and of each of its causes.
@@ -261,6 +294,7 @@ mod tests {
                 end: [2.0, 2.0],
                 strength: 3.0,
             }),
+            shot: None,
         }
     }
 
@@ -303,7 +337,7 @@ mod tests {
     fn run(kind: &str) -> Option<Run> {
         let images = [0, 1, 2].map(|index| image(index, true, true)).to_vec();
         match kind {
-            "done" => Some(Run::Done(Analysis { images })),
+            "done" => Some(Run::Done(Analysis { images }, Catalogue::Found(None))),
             "failed" => Some(Run::Failed("why".to_owned())),
             "running" => Some(Run::Running {
                 _task: Task::ready(()),

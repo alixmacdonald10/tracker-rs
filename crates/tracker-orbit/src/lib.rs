@@ -1,7 +1,10 @@
 //! Time, coordinates, orbit fit and uncertainty. No file or network access.
 
+mod frames;
+
 use std::f64::consts::TAU;
 
+pub use frames::{Sighting, angle_deg, direction, direction_to, site_km, teme_to_j2000};
 pub use satkit::{Duration, Instant};
 
 /// The equatorial radius of the Earth in km.
@@ -12,7 +15,7 @@ const EARTH_MU: f64 = 398_600.441_8;
 const J2000_MJD: f64 = 51_544.5;
 /// The pieces of one turn of a drawn orbit. A piece that the Earth hides in part is drawn as
 /// hidden, so long pieces make the orbit faint before it reaches the Earth.
-const RING_STEPS: u32 = 1_440;
+pub const RING_STEPS: u32 = 1_440;
 
 /// A circular orbit around the Earth. Its positions are in the frame that does not turn with
 /// the Earth: x is at right ascension 0 and z is north.

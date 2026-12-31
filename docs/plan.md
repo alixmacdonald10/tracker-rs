@@ -41,8 +41,8 @@ The app says which one is missing where it can tell. The README lists all four.
    One analysis runs at a time. You can look at other groups while it runs. Another folder drops
    the results.
 3. See the streaks, the candidates and the globe. Each image shows the model's box and
-   confidence, and the measured streak. You can hide either. A box that does not move with the
-   object is not shown.
+   confidence, the measured streak and, for a match, where the catalogue puts the object. You
+   can hide any of these. A box that does not move with the object is not shown.
 4. Move the time slider.
 
 When something goes wrong, the app says what:
@@ -58,6 +58,8 @@ When something goes wrong, the app says what:
 - **Several candidates:** list them all.
 - **No match:** "unknown object", with our orbit only.
 - **No catalogue for that date:** offer to download it.
+- **A saved catalogue that cannot be used:** say which file, and offer to download it again.
+- **A download that fails:** say why. There is no automatic retry, so press the button again.
 
 ## Wireframe
 
@@ -126,9 +128,22 @@ All names and numbers are made up.
 
 ### Match the catalogue
 
-- Get the Space-Track records for the date of the images.
-- Predict each object, and compare position, direction and speed with the streaks.
-- A match is within 5 arcminutes and 5% in speed.
+- Get the Space-Track records for the date of the images: the elements from 5 days before to
+  5 days after, of each object that turns less than 4 times a day. One request logs in and asks,
+  with the login from `SPACETRACK_USER` and `SPACETRACK_PASSWORD`. Each day is saved in one file,
+  outside the repository, and is not asked for again. Nothing downloads on its own, and one
+  download runs at a time. It cannot be cancelled, but it gives up after 2 minutes.
+- Sight each end of each streak that is on its image, at the start and the end of the exposure.
+  For each object, take the elements that are nearest in time and predict those directions.
+- The position difference is the largest angle of any of them.
+- The motion difference is that of the change of direction from the first sighting to the last,
+  so it covers speed and direction. It uses the whole group, because the speed from one short
+  streak is much less exact than the motion across the group.
+- A match is within 5 arcminutes and 5% in motion.
+- The list holds up to 5 objects within 1 degree, those within the limits first and then the
+  nearest. It holds more when more than 5 are within the limits.
+- For a match, draw its catalogue orbit on the globe and mark its position on each image.
+- Annual aberration and light travel time are left out. Together they are under 1 arcminute.
 - Orbit records in headers can pad the day of year with spaces and leave a sign blank. Clean
   them before `satkit` reads them.
 
@@ -175,7 +190,8 @@ the app runs from, and it is optional:
 - eccentricity that triggers the warning (0.01)
 - where the model file is (`../tracker-data/model/thesis-streak.onnx`)
 
-The app has the confidence and the model file now. The others come with their steps.
+The folder of the catalogue records (`../tracker-data/catalogue`) is a setting too. The app has
+all of these but the eccentricity now, which comes with its step.
 
 ## Crates
 
@@ -205,10 +221,11 @@ These built together on macOS, and their numbers matched a Python reference:
   candidate and by default downloads a built library when you compile.
 - `nalgebra` for the steps of the line fit, and `libm` for `erf`
 - `toml` and `serde` for the settings file
+- `ureq` for the download, and `secrecy` to keep the login out of debug text
 
 Also in use: `thiserror`, and for tests `rstest`, `proptest` and `serde_json`.
 
-Not yet tried: `ureq`, `secrecy`, `tracing`.
+Not yet tried: `tracing`.
 
 Write these ourselves:
 
@@ -285,3 +302,5 @@ training images allow you to publish.
 - The reader does not read `TIMESYS`, `RADESYS` or `EQUINOX`. It takes times as UTC and
   positions as J2000.
 - The plus or minus covers pixel noise only, not clock or camera errors.
+- Satellites that are parked side by side can all be within the limits. The match is then the
+  nearest, which can be the neighbour, and the app says how many are within the limits.

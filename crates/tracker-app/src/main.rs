@@ -8,15 +8,19 @@ mod picture;
 mod timeline;
 mod view;
 
+#[cfg(test)]
+#[path = "../../tracker-catalogue/test-support/made_up_elements.rs"]
+mod made_up_elements;
+
 use gpui::{
     App, AppContext, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBounds,
     WindowOptions, prelude::*, px, size,
 };
 
 use view::{
-    Analyse, ImageTime, NextGroup, NextImage, OpenFolder, PlayPause, PreviousGroup, PreviousImage,
-    Quit, StepBack, StepForward, ToggleBox, ToggleStreak, Tracker, TurnDown, TurnLeft, TurnRight,
-    TurnUp, ZoomIn, ZoomOut,
+    Analyse, DownloadCatalogue, ImageTime, NextGroup, NextImage, OpenFolder, PlayPause,
+    PreviousGroup, PreviousImage, Quit, StepBack, StepForward, ToggleBox, ToggleCatalogue,
+    ToggleStreak, Tracker, TurnDown, TurnLeft, TurnRight, TurnUp, ZoomIn, ZoomOut,
 };
 
 fn main() {
@@ -44,6 +48,8 @@ fn start(cx: &mut App) {
         KeyBinding::new("a", Analyse, None),
         KeyBinding::new("b", ToggleBox, None),
         KeyBinding::new("s", ToggleStreak, None),
+        KeyBinding::new("c", ToggleCatalogue, None),
+        KeyBinding::new("d", DownloadCatalogue, None),
     ]);
     cx.on_action(|_: &Quit, cx| cx.quit());
     cx.set_menus([Menu::new("Tracker").items([

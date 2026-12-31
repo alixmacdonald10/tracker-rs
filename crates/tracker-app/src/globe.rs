@@ -6,31 +6,51 @@ use gpui::{
     BorderStyle, Bounds, ContentMask, PathBuilder, Pixels, Point, Window, canvas, fill, point,
     prelude::*, px, quad, rgb, rgba, size, transparent_black,
 };
-use tracker_session::{CircularOrbit, EARTH_RADIUS_KM, Instant};
+use tracker_session::{CircularOrbit, EARTH_RADIUS_KM, Instant, Orbit};
 
 use crate::camera::{Camera, Seen, pieces};
 
 const OCEAN: u32 = 0x0017_2a3d;
 const COAST: u32 = 0x006f_93ae;
-const ORBIT: u32 = 0x00e0_a458;
-/// The orbit colour, faint, for what the Earth hides.
-const ORBIT_BEHIND: u32 = 0xe0a4_5848;
+/// The sample orbit.
+const SAMPLE: u32 = 0x00e0_a458;
+/// What comes from the catalogue: its orbit here, and its marks on the pictures.
+pub const CATALOGUE: u32 = 0x00e0_7ad9;
+/// How solid the part of an orbit is that the Earth hides, out of 255.
+const BEHIND_ALPHA: u32 = 0x48;
 const OBJECT_RADIUS_PX: f32 = 5.0;
 
 /// An orbit to draw, in Earth radii.
 pub struct OrbitPath {
     pub ring: Vec<[f64; 3]>,
     pub object: [f64; 3],
+    colour: u32,
 }
 
 impl OrbitPath {
-    /// The whole orbit, and the place of the object on it at `time`.
+    /// The whole sample orbit, and the place of the object on it at `time`.
     #[must_use]
     pub fn of(orbit: &CircularOrbit, time: Instant) -> Self {
+        Self::from_km(orbit.ring_km(), orbit.position_km(time), SAMPLE)
+    }
+
+    /// One turn of a catalogue orbit from `from`, and the place of the object at `time`.
+    /// `None` when its elements give no orbit or no place.
+    #[must_use]
+    pub fn catalogue(orbit: &Orbit, from: Instant, time: Instant) -> Option<Self> {
+        let ring = orbit.ring_km(from);
+        if ring.is_empty() {
+            return None;
+        }
+        Some(Self::from_km(ring, orbit.position_km(time)?, CATALOGUE))
+    }
+
+    fn from_km(ring: Vec<[f64; 3]>, object: [f64; 3], colour: u32) -> Self {
         let radii = |km: [f64; 3]| km.map(|part| part / EARTH_RADIUS_KM);
         Self {
-            ring: orbit.ring_km().into_iter().map(radii).collect(),
-            object: radii(orbit.position_km(time)),
+            ring: ring.into_iter().map(radii).collect(),
+            object: radii(object),
+            colour,
         }
     }
 }
@@ -74,11 +94,12 @@ impl Globe {
 
         let Some(orbit) = &self.orbit else { return };
         let ring: Vec<Seen> = orbit.ring.iter().map(see).collect();
-        stroke(window, pieces(&ring, true), place, 1.5, rgba(ORBIT_BEHIND));
-        stroke(window, pieces(&ring, false), place, 1.5, rgb(ORBIT));
+        let faint = rgba((orbit.colour << 8) | BEHIND_ALPHA);
+        stroke(window, pieces(&ring, true), place, 1.5, faint);
+        stroke(window, pieces(&ring, false), place, 1.5, rgb(orbit.colour));
 
         let object = see(&orbit.object);
-        let dot = disc(place(object), px(OBJECT_RADIUS_PX), rgb(ORBIT));
+        let dot = disc(place(object), px(OBJECT_RADIUS_PX), rgb(orbit.colour));
         window.paint_quad(if object.behind {
             // A ring shows where the object is while the Earth hides it.
             quad(
@@ -86,7 +107,7 @@ impl Globe {
                 px(OBJECT_RADIUS_PX),
                 transparent_black(),
                 px(1.5),
-                rgb(ORBIT),
+                rgb(orbit.colour),
                 BorderStyle::Solid,
             )
         } else {
@@ -161,6 +182,50 @@ mod tests {
     use tracker_session::Duration;
 
     use super::*;
+    use crate::made_up_elements::{stretched, three_lines};
+
+    fn catalogue_orbit(turns_a_day: f64, eccentricity: f64) -> (Orbit, Instant) {
+        let epoch = Instant::from_datetime(2030, 1, 1, 0, 0, 0.0).unwrap();
+        let text = stretched(3, epoch, turns_a_day, 0.0, eccentricity);
+        let orbit = tracker_catalogue::read(&text).remove(0).orbits.remove(0);
+        (orbit, epoch)
+    }
+
+    #[test]
+    fn draws_a_catalogue_orbit_in_its_own_colour_with_the_object_at_the_time() {
+        let epoch = Instant::from_datetime(2030, 1, 1, 0, 0, 0.0).unwrap();
+        let text = three_lines(3, epoch, 1.002_7, 0.0);
+        let orbit = tracker_catalogue::read(&text).remove(0).orbits.remove(0);
+        let later = epoch + Duration::from_seconds(6.0 * 3_600.0);
+
+        let path = OrbitPath::catalogue(&orbit, epoch, later).unwrap();
+
+        let km = |point: [f64; 3]| point.map(|part| part * EARTH_RADIUS_KM);
+        let apart = |a: [f64; 3], b: [f64; 3]| (a[0] - b[0]).hypot(a[1] - b[1]).hypot(a[2] - b[2]);
+        assert!(apart(km(path.ring[0]), orbit.position_km(epoch).unwrap()) < 0.001);
+        assert!(apart(km(path.object), orbit.position_km(later).unwrap()) < 0.001);
+        assert_eq!(path.colour, CATALOGUE);
+        assert_ne!(OrbitPath::of(&self::orbit(), epoch).colour, CATALOGUE);
+    }
+
+    #[test]
+    fn has_no_catalogue_orbit_where_the_elements_give_no_place() {
+        // Low and long, so that it goes into the Earth.
+        let (orbit, epoch) = catalogue_orbit(14.0, 0.5);
+
+        assert!(OrbitPath::catalogue(&orbit, epoch, epoch).is_none());
+    }
+
+    #[test]
+    fn draws_no_part_of_an_orbit_that_goes_into_the_earth() {
+        let epoch = Instant::from_datetime(2030, 1, 1, 0, 0, 0.0).unwrap();
+        // At its far end it has a place, though not for the whole turn.
+        let text = stretched(3, epoch, 14.0, 180.0, 0.5);
+        let orbit = tracker_catalogue::read(&text).remove(0).orbits.remove(0);
+        assert!(orbit.position_km(epoch).is_some());
+
+        assert!(OrbitPath::catalogue(&orbit, epoch, epoch).is_none());
+    }
 
     fn assert_near(point: [f64; 3], expected: [f64; 3]) {
         for (got, want) in point.iter().zip(expected) {
