@@ -36,7 +36,7 @@ impl Default for Settings {
             model: "../tracker-data/model/thesis-streak.onnx".into(),
             catalogue: "../tracker-data/catalogue".into(),
             match_arcmin: 5.0,
-            match_percent: 5.0,
+            match_percent: 10.0,
         }
     }
 }
@@ -160,7 +160,7 @@ mod tests {
             settings.limits(),
             Limits {
                 position_arcmin: 5.0,
-                motion_percent: 5.0
+                motion_percent: 10.0
             }
         );
     }

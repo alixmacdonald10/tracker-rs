@@ -61,7 +61,7 @@ catalogue = "../tracker-data/catalogue"
 # How far a match can be from the streaks, in arcminutes: above 0 and no more than 60.
 match_arcmin = 5.0
 # How much the motion of a match can differ, in percent: above 0 and no more than 100.
-match_percent = 5.0
+match_percent = 10.0
 ```
 
 ## Commands
