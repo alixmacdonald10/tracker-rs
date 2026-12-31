@@ -124,6 +124,9 @@ All names and numbers are made up.
 - Use many random starting points, and report every distinct solution.
 - Plate-solved positions are relative to the stars. Correct for annual aberration (about
   20 arcseconds) and for light travel time.
+- The stars are positions of J2000. `earth_angle` counts from the equinox of the date, so turn
+  the site position to J2000 (`satkit::frametransform::qmod2gcrf`) before the fit. Without
+  this, the site is about 27 km off.
 - Measure the error as the full angle. The opposite direction must count as wrong, or the fit
   finds false orbits seen through the Earth.
 - Give the distance with a plus or minus figure. Scale the columns before you invert for it.

@@ -10,8 +10,9 @@ pub const EARTH_RADIUS_KM: f64 = 6_378.137;
 const EARTH_MU: f64 = 398_600.441_8;
 /// The Modified Julian Date of noon on 1 January 2000.
 const J2000_MJD: f64 = 51_544.5;
-/// The pieces of one turn of a drawn orbit.
-const RING_STEPS: u32 = 180;
+/// The pieces of one turn of a drawn orbit. A piece that the Earth hides in part is drawn as
+/// hidden, so long pieces make the orbit faint before it reaches the Earth.
+const RING_STEPS: u32 = 1_440;
 
 /// A circular orbit around the Earth. Its positions are in the frame that does not turn with
 /// the Earth: x is at right ascension 0 and z is north.
@@ -59,10 +60,14 @@ impl CircularOrbit {
     }
 }
 
-/// The angle in radians from right ascension 0 to longitude 0 at `time`.
+/// The angle in radians from the mean equinox of the date to longitude 0 at `time`.
+///
+/// The angle does not start at right ascension 0 of J2000, which the image positions use.
+/// The two were 0.35 degrees apart in 2027. `satkit::frametransform::qmod2gcrf` turns a
+/// position from the first frame to the second.
 ///
 /// It takes UTC as UT1, which is wrong by less than 0.004 degrees. `satkit` has the same
-/// function, but it reads and makes files for that small correction.
+/// angle, but it reads and makes files for that small correction.
 #[must_use]
 pub fn earth_angle(time: Instant) -> f64 {
     let days = time.as_mjd_utc() - J2000_MJD;
