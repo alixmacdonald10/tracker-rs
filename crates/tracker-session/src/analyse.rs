@@ -147,18 +147,18 @@ fn measure(images: &[(usize, Image)], boxes: &[Vec<Detection>]) -> Analysis {
             } else {
                 WEAKEST_FILLED
             };
-            let strong = |streak: &Streak| streak.strength >= weakest;
             let slack = track::SLACK * view.model_px;
-            let here = Streak::fit(&image.pixels, image.width, seed).filter(strong);
-            if in_a_box {
-                // Only when nothing is at the expected place, so that a brighter line beside
-                // it is not taken.
-                here.or_else(|| fit_beside(image, seed, slack).filter(strong))
-            } else {
-                // With no box to speak for it, a line must also be where the motion says,
-                // because stars in a row can look like one.
-                here.filter(|streak| is_near(streak, middle, line, image, slack))
-            }
+            // With no box to speak for it, a line must also be where the motion says, because
+            // stars in a row can look like one.
+            let wanted = |streak: &Streak| {
+                streak.strength >= weakest
+                    && (in_a_box || is_near(streak, middle, line, image, slack))
+            };
+            // Beside the expected place only when nothing is at it, so that a brighter line
+            // beside is not taken.
+            Streak::fit(&image.pixels, image.width, seed)
+                .filter(wanted)
+                .or_else(|| fit_beside(image, seed, slack, wanted))
         });
     }
     let analysis = Analysis { images: measured };
@@ -169,10 +169,15 @@ fn measure(images: &[(usize, Image)], boxes: &[Vec<Detection>]) -> Analysis {
     analysis
 }
 
-/// The strongest line beside the expected place, as far as `reach` pixels to each side. A box
-/// is only as exact as the picture that the model reads, so on a large image the line can be
-/// farther from there than one fit looks.
-fn fit_beside(image: &Image, seed: Seed, reach: f64) -> Option<Streak> {
+/// The strongest line beside the expected place that is `wanted`, as far as `reach` pixels to
+/// each side. A box is only as exact as the picture that the model reads, so on a large image
+/// the line can be farther from there than one fit looks.
+fn fit_beside(
+    image: &Image,
+    seed: Seed,
+    reach: f64,
+    wanted: impl Fn(&Streak) -> bool,
+) -> Option<Streak> {
     let [column, row] = seed.middle;
     let (sin, cos) = seed.angle_rad.sin_cos();
     #[allow(clippy::cast_possible_truncation)] // A reach is a few boxes at most.
@@ -189,6 +194,7 @@ fn fit_beside(image: &Image, seed: Seed, reach: f64) -> Option<Streak> {
             let [run, rise] = [0, 1].map(|axis| streak.end[axis] - streak.start[axis]);
             (run.hypot(rise) / seed.length - 1.0).abs() <= LENGTH_BESIDE
         })
+        .filter(wanted)
         .max_by(|a, b| a.strength.total_cmp(&b.strength))
 }
 
@@ -599,6 +605,7 @@ mod tests {
     #[case::to_one_side(14.0)]
     #[case::to_the_other(-14.0)]
     #[case::far(22.0)]
+    #[case::at_the_edge_of_the_first_look(11.0)]
     fn finds_the_line_beside_its_box_on_a_large_image(#[case] aside: f64) {
         let place = beside(MIDDLES[1], aside);
         let images = with_middle(2560, &[(place, 120.0)]);
@@ -636,7 +643,7 @@ mod tests {
             length: LINE[0].hypot(LINE[1]),
         };
 
-        let streak = fit_beside(&image, seed, 20.0).unwrap();
+        let streak = fit_beside(&image, seed, 20.0, |_| true).unwrap();
 
         let start = [place[0] - LINE[0] / 2.0, place[1] - LINE[1] / 2.0];
         assert!(
@@ -657,24 +664,32 @@ mod tests {
         assert!(is_line(streak, MIDDLES[1]), "{analysis:?}");
     }
 
-    // A small image has exact boxes, a place with no box must not take another line, and noise
-    // beside a box is no line.
+    // With no box, the line must still be where the motion says: within 20 pixels on a large
+    // image.
     #[rstest]
-    #[case::a_small_image(WIDTH, true, 120.0)]
-    #[case::no_box(2560, false, 120.0)]
-    #[case::nothing_there(2560, true, 0.0)]
-    fn does_not_take_a_line_from_farther_aside(
-        #[case] width: usize,
-        #[case] in_a_box: bool,
-        #[case] bright: f64,
-    ) {
-        let images = with_middle(width, &[(beside(MIDDLES[1], 14.0), bright)]);
+    #[case::beside_the_expected_place(14.0, true)]
+    #[case::beyond_what_the_motion_allows(30.0, false)]
+    fn looks_beside_the_expected_place_with_no_box(#[case] aside: f64, #[case] taken: bool) {
+        let place = beside(MIDDLES[1], aside);
+        let images = with_middle(2560, &[(place, 120.0)]);
         let mut found = boxes();
-        if !in_a_box {
-            found[1].clear();
-        }
+        found[1].clear();
 
         let analysis = measure(&images, &found);
+
+        let streak = analysis.images[1].streak;
+        assert_eq!(is_line(streak, place), taken, "{analysis:?}");
+        assert_eq!(streak.is_some(), taken, "{analysis:?}");
+    }
+
+    // A small image has exact boxes, and noise beside a box is no line.
+    #[rstest]
+    #[case::a_small_image(WIDTH, 120.0)]
+    #[case::nothing_there(2560, 0.0)]
+    fn does_not_take_a_line_from_farther_aside(#[case] width: usize, #[case] bright: f64) {
+        let images = with_middle(width, &[(beside(MIDDLES[1], 14.0), bright)]);
+
+        let analysis = measure(&images, &boxes());
 
         assert_eq!(analysis.images[1].streak, None, "{analysis:?}");
     }

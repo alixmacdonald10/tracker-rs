@@ -119,9 +119,10 @@ All names and numbers are made up.
    not from the box: a box does not say which diagonal the streak follows, and trying both picks
    the wrong one too often when stars are on the way. A line is there only if each quarter of it
    stands above the sky. The two ends are the start and end of the exposure. Drop an end that is
-   off the detector. A box is only as exact as the picture that the model reads, so on a large
-   image, when nothing is at the expected place of a boxed streak, look beside it as far as the
-   box can be off, and take only a line of about the expected length there.
+   off the detector. Do not trust a line that ends outside the pixels that the fit read. A box
+   is only as exact as the picture that the model reads, so on a large image, when nothing is at
+   the expected place of a streak, look beside it as far as a box can be off, and take only a
+   line of about the expected length there.
 
 ### Match the catalogue
 
