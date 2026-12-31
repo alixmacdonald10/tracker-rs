@@ -11,6 +11,7 @@ satkit.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 toml = "1"
+tracker-catalogue.workspace = true
 tracker-image.workspace = true
 tracker-orbit.workspace = true
 

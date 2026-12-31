@@ -2,9 +2,9 @@
 
 Find satellites in telescope images, name them from a catalogue and draw their orbits.
 
-**Status:** the window opens a folder, groups the images, shows them beside a globe and finds
-the streaks of a moving object. It does not name the object or fit an orbit yet, so the orbit on
-the globe is a made-up sample. See [the plan](docs/plan.md). It is tried only on macOS.
+**Status:** the window opens a folder, groups the images, shows them beside a globe, finds the
+streaks of a moving object and names it from a catalogue. It does not fit an orbit of its own
+yet. See [the plan](docs/plan.md). It is tried only on macOS.
 
 ## Use
 
@@ -15,13 +15,20 @@ and an image with ← and →.
 Press **Analyse** (A) to find the streaks of a group. Each image then shows the box of the model
 with its confidence, and the measured streak.
 
+The app then looks for the streaks in the [catalogue](#catalogue) records of that day. The list
+under the picture holds the objects within a degree of the streaks. The **match** is the nearest
+one that is within the limits of position and motion. With no match, the object is unknown. For a
+match, the globe shows its catalogue orbit, and each image shows where the catalogue puts it at
+the start and the end of the exposure. Until then the globe shows a made-up sample orbit.
+
 On the globe, drag to turn and scroll to zoom. The slider moves the time up to 24 hours each way
 from the start of the chosen group.
 
 | Key | Action |
 |-----|--------|
 | `a` | Analyse the group |
-| `b` and `s` | Show or hide the box, or the streak |
+| `d` | Download the catalogue records that the group needs |
+| `b`, `s` and `c` | Show or hide the box, the streak or the catalogue position |
 | Space | Play or pause |
 | `,` and `.` | Back or on by 10 minutes |
 | `0` | Back to the time of the images |
@@ -48,6 +55,12 @@ The settings are optional. Put a `tracker.toml` in the folder that you run the a
 confidence = 0.3
 # The model file. A relative path starts at the folder of this file.
 model = "../tracker-data/model/thesis-streak.onnx"
+# The folder of the catalogue records. A relative path starts at the folder of this file.
+catalogue = "../tracker-data/catalogue"
+# How far a match can be from the streaks, in arcminutes: above 0 and no more than 60.
+match_arcmin = 5.0
+# How much the motion of a match can differ, in percent: above 0 and no more than 100.
+match_percent = 5.0
 ```
 
 ## Commands
@@ -62,6 +75,9 @@ cargo run -p tracker-app
 
 The images are not part of this repository. Tests read them from `../tracker-data/images`, with
 one group in each subfolder. To use a different folder, set `TRACKER_IMAGES`.
+
+The catalogue test needs the [records](#catalogue) of the days of your images. Download them in
+the app first. It looks for them in `../tracker-data/catalogue`, or in `TRACKER_CATALOGUE`.
 
 The local tests compare each image with answers from astropy. Write them before the first run, and
 again when the images change. This needs [uv](https://docs.astral.sh/uv/).
@@ -83,8 +99,21 @@ folder for them, set `TRACKER_REFERENCE`.
 
 ## Catalogue
 
-The app needs a [Space-Track](https://www.space-track.org) account. It reads the login from
-`SPACETRACK_USER` and `SPACETRACK_PASSWORD`. Do not commit them.
+The app needs a [Space-Track](https://www.space-track.org) account to download records. It reads
+the login from `SPACETRACK_USER` and `SPACETRACK_PASSWORD`, so set them in the terminal that
+starts the app. Typing them this way keeps the password out of your shell history:
+
+```bash
+read -r "SPACETRACK_USER?User: " && read -rs "SPACETRACK_PASSWORD?Password: "   # zsh
+export SPACETRACK_USER SPACETRACK_PASSWORD
+cargo run -p tracker-app
+```
+
+When a group has no records for its day, **Download catalogue** gets the elements from 5 days
+before to 5 days after, of each object that turns less than four times a day. The app saves them
+in one file for each day and does not ask for them again. To get them again, delete the file.
+Space-Track limits how often you can ask, and its terms can forbid sharing what you download, so
+keep the files out of this repository.
 
 ## Licence
 

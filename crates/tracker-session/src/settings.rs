@@ -7,6 +7,7 @@ use std::{
 };
 
 use serde::Deserialize;
+use tracker_catalogue::Limits;
 
 use crate::SettingsError;
 
@@ -20,6 +21,12 @@ pub struct Settings {
     pub confidence: f64,
     /// Where the model file is.
     pub model: PathBuf,
+    /// The folder of the saved catalogue records.
+    pub catalogue: PathBuf,
+    /// How far a match can be from the streaks, in arcminutes: above 0 and no more than 60.
+    pub match_arcmin: f64,
+    /// How much the motion of a match can differ, in percent: above 0 and no more than 100.
+    pub match_percent: f64,
 }
 
 impl Default for Settings {
@@ -27,13 +34,25 @@ impl Default for Settings {
         Self {
             confidence: 0.3,
             model: "../tracker-data/model/thesis-streak.onnx".into(),
+            catalogue: "../tracker-data/catalogue".into(),
+            match_arcmin: 5.0,
+            match_percent: 5.0,
         }
     }
 }
 
 impl Settings {
+    /// The limits that a match must keep to.
+    #[must_use]
+    pub fn limits(&self) -> Limits {
+        Limits {
+            position_arcmin: self.match_arcmin,
+            motion_percent: self.match_percent,
+        }
+    }
+
     /// Reads the settings in `file`, or takes the defaults when there is no such file. A
-    /// relative model path starts at the folder of `file`.
+    /// relative path starts at the folder of `file`.
     ///
     /// # Errors
     /// Returns a [`SettingsError`] when the file cannot be read or a setting is not valid.
@@ -44,17 +63,29 @@ impl Settings {
             Err(cause) if cause.kind() == io::ErrorKind::NotFound => Self::default(),
             Err(cause) => return Err(SettingsError::Read(cause)),
         };
-        // A value that is not a number fails this test too.
-        if !(settings.confidence > 0.0 && settings.confidence <= 1.0) {
-            let why = "confidence must be above 0 and no more than 1";
-            return Err(SettingsError::Invalid(why.to_owned()));
+        for (name, value, most) in [
+            ("confidence", settings.confidence, 1.0),
+            ("match_arcmin", settings.match_arcmin, 60.0),
+            ("match_percent", settings.match_percent, 100.0),
+        ] {
+            // A value that is not a number fails this test too.
+            if !(value > 0.0 && value <= most) {
+                let why = format!("{name} must be above 0 and no more than {most}");
+                return Err(SettingsError::Invalid(why));
+            }
         }
-        if settings.model.as_os_str().is_empty() {
-            return Err(SettingsError::Invalid("model has no path".to_owned()));
+        for (name, path) in [
+            ("model", &settings.model),
+            ("catalogue", &settings.catalogue),
+        ] {
+            if path.as_os_str().is_empty() {
+                return Err(SettingsError::Invalid(format!("{name} has no path")));
+            }
         }
         let folder = file.parent().unwrap_or(Path::new(""));
         Ok(Self {
             model: folder.join(&settings.model),
+            catalogue: folder.join(&settings.catalogue),
             ..settings
         })
     }
@@ -121,6 +152,31 @@ mod tests {
             settings.model,
             folder.0.join("../tracker-data/model/thesis-streak.onnx")
         );
+        assert_eq!(
+            settings.catalogue,
+            folder.0.join("../tracker-data/catalogue")
+        );
+        assert_eq!(
+            settings.limits(),
+            Limits {
+                position_arcmin: 5.0,
+                motion_percent: 5.0
+            }
+        );
+    }
+
+    #[test]
+    fn the_catalogue_and_the_limits_can_be_set() {
+        let folder = Folder::new("catalogue = 'c'\nmatch_arcmin = 60\nmatch_percent = 100");
+
+        let settings = folder.load().unwrap();
+
+        assert_eq!(settings.catalogue, folder.0.join("c"));
+        let limits = Limits {
+            position_arcmin: 60.0,
+            motion_percent: 100.0,
+        };
+        assert_eq!(settings.limits(), limits);
     }
 
     #[test]
@@ -166,6 +222,12 @@ mod tests {
     #[case::above_one("confidence = 1.01")]
     #[case::not_a_number("confidence = nan")]
     #[case::no_model("model = ''")]
+    #[case::no_catalogue("catalogue = ''")]
+    #[case::no_distance("match_arcmin = 0")]
+    #[case::too_far("match_arcmin = 60.1")]
+    #[case::distance_that_is_no_number("match_arcmin = nan")]
+    #[case::no_motion("match_percent = 0")]
+    #[case::too_much_motion("match_percent = 100.1")]
     fn refuses_a_setting_that_is_not_valid(#[case] text: &str) {
         let result = Folder::new(text).load();
 

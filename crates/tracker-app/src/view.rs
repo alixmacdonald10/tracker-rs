@@ -1,6 +1,7 @@
 //! The window: the groups of the open folder, the images of one group, and the globe.
 
 mod analysis;
+mod candidates;
 mod sky;
 
 use std::{
@@ -20,6 +21,7 @@ use tracker_session::{
 
 use self::{
     analysis::{Run, full_text},
+    candidates::Download,
     sky::Sky,
 };
 use crate::picture::picture;
@@ -45,7 +47,9 @@ actions!(
         ZoomOut,
         Analyse,
         ToggleBox,
-        ToggleStreak
+        ToggleStreak,
+        ToggleCatalogue,
+        DownloadCatalogue
     ]
 );
 
@@ -57,6 +61,8 @@ const NO_MATRIX: &str = "the header has no CD matrix, the only form of plate sol
 const TABS_MAX_HEIGHT: f32 = 92.0;
 /// The least width for the name of the file under the picture.
 const FILE_NAME_WIDTH: f32 = 180.0;
+/// The least height for the picture and its rows. In a low window the candidates give way.
+const IMAGE_PANEL_MIN_HEIGHT: f32 = 360.0;
 
 const BACKGROUND: u32 = 0x0010_1418;
 const PANEL: u32 = 0x0018_1e24;
@@ -107,6 +113,8 @@ pub struct Tracker {
     analyses: HashMap<usize, Run>,
     show_boxes: bool,
     show_streaks: bool,
+    show_catalogue: bool,
+    download: Download,
 }
 
 impl Tracker {
@@ -125,6 +133,8 @@ impl Tracker {
             analyses: HashMap::new(),
             show_boxes: true,
             show_streaks: true,
+            show_catalogue: true,
+            download: Download::default(),
         }
     }
 
@@ -433,8 +443,12 @@ impl Tracker {
         } else {
             div().flex_1().child(message("No image could be read."))
         };
+        let candidates = self.candidates_panel(cx);
         panel
-            .child(images)
+            .child(images.when(candidates.is_some(), |images| {
+                images.min_h(px(IMAGE_PANEL_MIN_HEIGHT))
+            }))
+            .children(candidates)
             .when(!folder.unreadable.is_empty(), |panel| {
                 panel.child(not_read(root, &folder.unreadable))
             })
@@ -452,6 +466,8 @@ impl Render for Tracker {
             .on_action(cx.listener(|this, _: &Analyse, _, cx| this.start_analysis(cx)))
             .on_action(cx.listener(Self::toggle_box))
             .on_action(cx.listener(Self::toggle_streak))
+            .on_action(cx.listener(Self::toggle_catalogue))
+            .on_action(cx.listener(|this, _: &DownloadCatalogue, _, cx| this.start_download(cx)))
             .on_action(cx.listener(|this, _: &PreviousGroup, window, cx| {
                 this.step_group(-1, window, cx);
             }))

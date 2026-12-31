@@ -2,13 +2,17 @@
 
 use gpui::{
     App, BorderStyle, Bounds, ContentMask, PathBuilder, Pixels, Point, SharedString, TextAlign,
-    Window, canvas, outline, point, prelude::*, px, rgb, size,
+    Window, canvas, outline, point, prelude::*, px, quad, rgb, size, transparent_black,
 };
 use tracker_session::{Detection, Streak};
+
+use crate::globe::CATALOGUE;
 
 const BOX_COLOUR: u32 = 0x00f2_c14e;
 const STREAK_COLOUR: u32 = 0x004c_d9c0;
 const STREAK_WIDTH_PX: f32 = 1.5;
+/// The ring about each end of where the catalogue puts the object.
+const PLACE_RADIUS_PX: f32 = 6.0;
 /// The room between a label and the thing that it names.
 const LABEL_GAP_PX: f32 = 2.0;
 
@@ -19,6 +23,8 @@ pub struct Overlay {
     pub height: usize,
     pub detection: Option<Detection>,
     pub streak: Option<Streak>,
+    /// Where the catalogue puts the object at the start and the end of the exposure.
+    pub catalogue: Option<[[f64; 2]; 2]>,
     /// The model did not find this streak. The motion said where to look.
     pub filled_in: bool,
 }
@@ -59,6 +65,19 @@ impl Overlay {
                 if let Ok(path) = path.build() {
                     window.paint_path(path, rgb(STREAK_COLOUR));
                 }
+            }
+            for end in self.catalogue.into_iter().flatten() {
+                let centre = screen(end);
+                let radius = px(PLACE_RADIUS_PX);
+                let corner = point(centre.x - radius, centre.y - radius);
+                window.paint_quad(quad(
+                    Bounds::new(corner, size(radius * 2.0, radius * 2.0)),
+                    radius,
+                    transparent_black(),
+                    px(STREAK_WIDTH_PX),
+                    rgb(CATALOGUE),
+                    BorderStyle::Solid,
+                ));
             }
         });
 

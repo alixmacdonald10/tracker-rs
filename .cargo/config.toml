@@ -3,5 +3,7 @@
 TRACKER_IMAGES = { value = "../tracker-data/images", relative = true }
 # The streak model. It is not part of this repository.
 TRACKER_MODEL = { value = "../tracker-data/model/thesis-streak.onnx", relative = true }
+# The catalogue records that the app has downloaded. They are not part of this repository.
+TRACKER_CATALOGUE = { value = "../tracker-data/catalogue", relative = true }
 # Answers from the scripts in `tools/` for those images.
 TRACKER_REFERENCE = { value = "../tracker-data/reference", relative = true }

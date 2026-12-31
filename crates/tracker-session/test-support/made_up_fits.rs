@@ -5,11 +5,23 @@
 /// points at the made-up middle of the sky is `reference`, counted from 1. `value` gives the
 /// pixel at a column and a row.
 pub fn fits_bytes(
+    size: [usize; 2],
+    date: &str,
+    reference: [f64; 2],
+    value: impl Fn(usize, usize) -> u16,
+) -> Vec<u8> {
+    fits_bytes_at([150.0, 2.0], size, date, reference, value)
+}
+
+/// The same, where the middle of the sky is the right ascension and declination `centre`.
+pub fn fits_bytes_at(
+    centre: [f64; 2],
     [width, height]: [usize; 2],
     date: &str,
     reference: [f64; 2],
     value: impl Fn(usize, usize) -> u16,
 ) -> Vec<u8> {
+    let [ra, dec] = centre.map(|place| place.to_string());
     let date = format!("'{date}'");
     let [columns, rows] = [width, height].map(|side| side.to_string());
     let [reference_column, reference_row] = reference.map(|place| place.to_string());
@@ -29,8 +41,8 @@ pub fn fits_bytes(
         ("CTYPE2", "'DEC--TAN'"),
         ("CRPIX1", &reference_column),
         ("CRPIX2", &reference_row),
-        ("CRVAL1", "150.0"),
-        ("CRVAL2", "2.0"),
+        ("CRVAL1", &ra),
+        ("CRVAL2", &dec),
         ("CD1_1", "-0.001"),
         ("CD2_2", "0.001"),
     ];

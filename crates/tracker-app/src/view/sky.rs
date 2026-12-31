@@ -152,15 +152,22 @@ impl Tracker {
 
     pub(super) fn globe_panel(&self, cx: &mut Context<Self>) -> Div {
         // With no group there is no time, and the Earth is drawn with no turn.
-        let (angle, orbit) = match self.epoch() {
+        let (angle, orbit, note) = match self.epoch() {
             Some(epoch) => {
                 let time = epoch + seconds(self.sky.timeline.offset_s());
-                let path = OrbitPath::of(&sample_orbit(epoch), time);
-                (earth_angle(time), Some(path))
+                let matched = self.shown_match().and_then(|found| {
+                    let path = OrbitPath::catalogue(&found.orbit, epoch, time)?;
+                    let note = format!("Catalogue orbit of {}. No error bar.", found.name);
+                    Some((path, note))
+                });
+                let (path, note) = matched.unwrap_or_else(|| {
+                    let note = "Sample orbit, not from your images.".to_owned();
+                    (OrbitPath::of(&sample_orbit(epoch), time), note)
+                });
+                (earth_angle(time), Some(path), Some(note))
             }
-            None => (0.0, None),
+            None => (0.0, None, None),
         };
-        let drawn = orbit.is_some();
         let scene = Globe {
             camera: self.sky.camera,
             coastlines: self.sky.coastlines.clone(),
@@ -208,12 +215,7 @@ impl Tracker {
                     .child("drag to turn, scroll to zoom"),
             )
             .child(view)
-            .children(drawn.then(|| {
-                div()
-                    .p_2()
-                    .text_color(rgb(MUTED))
-                    .child("Sample orbit, not from your images.")
-            }))
+            .children(note.map(|note| div().p_2().text_color(rgb(MUTED)).child(note)))
     }
 
     pub(super) fn time_bar(&self, cx: &mut Context<Self>) -> Div {

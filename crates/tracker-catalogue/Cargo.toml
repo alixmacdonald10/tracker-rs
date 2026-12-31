@@ -6,5 +6,15 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[dependencies]
+satkit.workspace = true
+secrecy = "0.10"
+thiserror.workspace = true
+tracker-orbit.workspace = true
+ureq = "3"
+
+[dev-dependencies]
+rstest.workspace = true
+
 [lints]
 workspace = true
