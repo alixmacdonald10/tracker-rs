@@ -23,49 +23,6 @@ pub struct Overlay {
     pub filled_in: bool,
 }
 
-/// Where a picture lies on the screen: its top left corner from that of the space it is given,
-/// and the screen pixels for each image pixel. It keeps its shape and is in the middle, as
-/// `ObjectFit::Contain` puts it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Place {
-    left: f32,
-    top: f32,
-    scale: f32,
-}
-
-impl Place {
-    #[allow(clippy::cast_precision_loss)] // An image side is small.
-    fn of(width: usize, height: usize, space: [f32; 2]) -> Self {
-        let (width, height) = (width as f32, height as f32);
-        let scale = (space[0] / width).min(space[1] / height);
-        Self {
-            left: (space[0] - width * scale) / 2.0,
-            top: (space[1] - height * scale) / 2.0,
-            scale,
-        }
-    }
-
-    /// The screen place of a column and row, where the centre of the first pixel is 0.
-    #[allow(clippy::cast_possible_truncation)] // A screen place needs no more than `f32`.
-    fn at(self, [column, row]: [f64; 2]) -> [f32; 2] {
-        [
-            self.left + (column as f32 + 0.5) * self.scale,
-            self.top + (row as f32 + 0.5) * self.scale,
-        ]
-    }
-}
-
-/// Fills the space of the picture, which it must share.
-pub fn overlay(marks: Overlay) -> impl IntoElement {
-    canvas(
-        |_, _, _| (),
-        move |bounds, (), window, cx| marks.paint(bounds, window, cx),
-    )
-    .absolute()
-    .inset_0()
-    .size_full()
-}
-
 impl Overlay {
     fn paint(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         let space = [bounds.size.width.into(), bounds.size.height.into()];
@@ -120,6 +77,49 @@ impl Overlay {
             label(text, above, below, bounds, STREAK_COLOUR, window, cx);
         }
     }
+}
+
+/// Where a picture lies on the screen: its top left corner from that of the space it is given,
+/// and the screen pixels for each image pixel. It keeps its shape and is in the middle, as
+/// `ObjectFit::Contain` puts it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Place {
+    left: f32,
+    top: f32,
+    scale: f32,
+}
+
+impl Place {
+    #[allow(clippy::cast_precision_loss)] // An image side is small.
+    fn of(width: usize, height: usize, space: [f32; 2]) -> Self {
+        let (width, height) = (width as f32, height as f32);
+        let scale = (space[0] / width).min(space[1] / height);
+        Self {
+            left: (space[0] - width * scale) / 2.0,
+            top: (space[1] - height * scale) / 2.0,
+            scale,
+        }
+    }
+
+    /// The screen place of a column and row, where the centre of the first pixel is 0.
+    #[allow(clippy::cast_possible_truncation)] // A screen place needs no more than `f32`.
+    fn at(self, [column, row]: [f64; 2]) -> [f32; 2] {
+        [
+            self.left + (column as f32 + 0.5) * self.scale,
+            self.top + (row as f32 + 0.5) * self.scale,
+        ]
+    }
+}
+
+/// Fills the space of the picture, which it must share.
+pub fn overlay(marks: Overlay) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, (), window, cx| marks.paint(bounds, window, cx),
+    )
+    .absolute()
+    .inset_0()
+    .size_full()
 }
 
 /// One line of text above `above`, or below `below` when there is no room above. It stays

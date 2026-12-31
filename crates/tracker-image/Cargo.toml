@@ -19,7 +19,7 @@ tract-onnx = { version = "0.23", default-features = false }
 proptest.workspace = true
 rstest.workspace = true
 serde.workspace = true
-serde_json = "1"
+serde_json.workspace = true
 
 [lints]
 workspace = true

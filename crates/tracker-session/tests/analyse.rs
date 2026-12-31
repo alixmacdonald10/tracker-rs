@@ -1,6 +1,8 @@
 //! The whole analysis of a made-up group, with a made-up model. Every header and pixel in this
 //! file is made up.
 
+#[path = "../test-support/made_up_fits.rs"]
+mod made_up_fits;
 #[path = "../../tracker-image/test-support/made_up_model.rs"]
 mod made_up_model;
 
@@ -10,6 +12,7 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
+use made_up_fits::fits_bytes;
 use rstest::rstest;
 use tracker_session::{AnalyseError, ErrorCode, ImageFile, Settings, analyse, open_folder};
 
@@ -41,55 +44,22 @@ impl Drop for TempFolder {
 /// A 640 by 640 image with a line of 40 by 30 in its middle, `second` seconds after a time.
 /// The telescope points `point` columns and rows further on, so the line moves on the sky.
 fn fits(second: u32, point: [f64; 2]) -> Vec<u8> {
-    let date = format!("'2030-01-02T03:04:{second:02}'");
-    let side = SIDE.to_string();
-    let [reference_column, reference_row] = point.map(|moved| format!("{}", 320.0 - moved));
-    let cards = [
-        ("SIMPLE", "T"),
-        ("BITPIX", "16"),
-        ("NAXIS", "2"),
-        ("NAXIS1", &side),
-        ("NAXIS2", &side),
-        ("BZERO", "32768.0"),
-        ("DATE-OBS", &date),
-        ("EXPTIME", "10.0"),
-        ("OBSLAT", "'10.5'"),
-        ("OBSLON", "'20.25'"),
-        ("OBSALT", "'300'"),
-        ("CTYPE1", "'RA---TAN'"),
-        ("CTYPE2", "'DEC--TAN'"),
-        ("CRPIX1", &reference_column),
-        ("CRPIX2", &reference_row),
-        ("CRVAL1", "150.0"),
-        ("CRVAL2", "2.0"),
-        ("CD1_1", "-0.001"),
-        ("CD2_2", "0.001"),
-    ];
-    let mut bytes: Vec<u8> = cards
-        .iter()
-        .flat_map(|(key, value)| format!("{:<80}", format!("{key:<8}= {value:>20}")).into_bytes())
-        .chain(format!("{:<80}", "END").into_bytes())
-        .collect();
-    bytes.resize(2880, b' ');
-    for row in 0..SIDE {
-        for column in 0..SIDE {
-            #[allow(clippy::cast_precision_loss)]
-            let (right, down) = (column as f64 - 319.5, row as f64 - 319.5);
-            let along = (right * 40.0 + down * 30.0) / 50.0;
-            let across = (down * 40.0 - right * 30.0) / 50.0;
-            // A sky with a fixed pattern as its noise.
-            let mut value =
-                1000.0 + f64::from(u32::try_from((column * 7 + row * 13) % 23).unwrap());
-            if along.abs() <= 25.0 {
-                value += 120.0 * (-across * across / 2.0).exp();
-            }
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let stored = (value.round() as u16) ^ 0x8000;
-            bytes.extend_from_slice(&stored.to_be_bytes());
+    let date = format!("2030-01-02T03:04:{second:02}");
+    let reference = point.map(|moved| 320.0 - moved);
+    fits_bytes([SIDE, SIDE], &date, reference, |column, row| {
+        #[allow(clippy::cast_precision_loss)]
+        let (right, down) = (column as f64 - 319.5, row as f64 - 319.5);
+        let along = (right * 40.0 + down * 30.0) / 50.0;
+        let across = (down * 40.0 - right * 30.0) / 50.0;
+        // A sky with a fixed pattern as its noise.
+        let mut value = 1000.0 + f64::from(u32::try_from((column * 7 + row * 13) % 23).unwrap());
+        if along.abs() <= 25.0 {
+            value += 120.0 * (-across * across / 2.0).exp();
         }
-    }
-    bytes.resize(bytes.len().next_multiple_of(2880), 0);
-    bytes
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let value = value.round() as u16;
+        value
+    })
 }
 
 /// A group of three images, and the settings for a made-up model.

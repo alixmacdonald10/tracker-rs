@@ -18,6 +18,9 @@ const EDGE_PX: f64 = 6.0;
 const WEAKEST_BOXED: f64 = 0.5;
 /// With no box, a line must stand higher to be taken as there.
 const WEAKEST_FILLED: f64 = 1.0;
+/// How far apart the places are that are tried beside the expected one. One fit reads this far
+/// to each side.
+const BESIDE_PX: f64 = 10.0;
 
 /// What the analysis says about one image.
 #[derive(Debug, Clone, PartialEq)]
@@ -142,13 +145,18 @@ fn measure(images: &[(usize, Image)], boxes: &[Vec<Detection>]) -> Analysis {
             } else {
                 WEAKEST_FILLED
             };
-            Streak::fit(&image.pixels, image.width, seed)
-                .filter(|streak| streak.strength >= weakest)
+            let strong = |streak: &Streak| streak.strength >= weakest;
+            let slack = track::SLACK * view.model_px;
+            let here = Streak::fit(&image.pixels, image.width, seed).filter(strong);
+            if in_a_box {
+                // Only when nothing is at the expected place, so that a brighter line beside
+                // it is not taken.
+                here.or_else(|| fit_beside(image, seed, slack).filter(strong))
+            } else {
                 // With no box to speak for it, a line must also be where the motion says,
                 // because stars in a row can look like one.
-                .filter(|streak| {
-                    in_a_box || is_near(streak, middle, line, image, track::SLACK * view.model_px)
-                })
+                here.filter(|streak| is_near(streak, middle, line, image, slack))
+            }
         });
     }
     let analysis = Analysis { images: measured };
@@ -157,6 +165,24 @@ fn measure(images: &[(usize, Image)], boxes: &[Vec<Detection>]) -> Analysis {
         return nothing;
     }
     analysis
+}
+
+/// The strongest line beside the expected place, as far as `reach` pixels to each side. A box
+/// is only as exact as the picture that the model reads, so on a large image the line can be
+/// farther from there than one fit looks.
+fn fit_beside(image: &Image, seed: Seed, reach: f64) -> Option<Streak> {
+    let [column, row] = seed.middle;
+    let (sin, cos) = seed.angle_rad.sin_cos();
+    #[allow(clippy::cast_possible_truncation)] // A reach is a few boxes at most.
+    let steps = (reach / BESIDE_PX) as i32;
+    (1..=steps)
+        .flat_map(|step| [-step, step])
+        .filter_map(|step| {
+            let aside = f64::from(step) * BESIDE_PX;
+            let middle = [column - sin * aside, row + cos * aside];
+            Streak::fit(&image.pixels, image.width, Seed { middle, ..seed })
+        })
+        .max_by(|a, b| a.strength.total_cmp(&b.strength))
 }
 
 /// Whether each end of `streak` that is on the image is within `slack` pixels of an end of the
@@ -177,19 +203,21 @@ fn is_near(streak: &Streak, middle: [f64; 2], line: [f64; 2], image: &Image, sla
 fn view(image: &Image, boxes: &[Detection], first: &Image, origin: SkyPosition) -> Option<View> {
     let (right, bottom) = ((image.width - 1) as f64, (image.height - 1) as f64);
     let scale = image.wcs.scale_at([right / 2.0, bottom / 2.0], origin)?;
+    let model_px = image.width.max(image.height) as f64 / MODEL_SIDE;
+    // A box is only as exact as the picture that the model reads.
+    let margin = EDGE_PX.max(track::SLACK * model_px);
     let boxes = boxes
         .iter()
         .map(|found| {
             let [column, row] = found.middle();
             let at = image.wcs.pixel_to_sky(column, row).offset_from(origin)?;
-            let at_edge = found.left <= EDGE_PX
-                || found.top <= EDGE_PX
-                || found.right >= right - EDGE_PX
-                || found.bottom >= bottom - EDGE_PX;
             Some(Candidate {
                 at,
                 size_px: found.size(),
-                at_edge,
+                touches: [
+                    [found.left <= margin, found.right >= right - margin],
+                    [found.top <= margin, found.bottom >= bottom - margin],
+                ],
             })
         })
         .collect::<Option<Vec<_>>>()?;
@@ -198,7 +226,7 @@ fn view(image: &Image, boxes: &[Detection], first: &Image, origin: SkyPosition) 
         time_s: start_s + image.exposure_s / 2.0,
         exposure_s: image.exposure_s,
         scale,
-        model_px: image.width.max(image.height) as f64 / MODEL_SIDE,
+        model_px,
         boxes,
     })
 }
@@ -212,12 +240,16 @@ fn centre_of(image: &Image) -> SkyPosition {
 }
 
 #[cfg(test)]
+#[path = "../test-support/made_up_fits.rs"]
+mod made_up_fits;
+
+#[cfg(test)]
 mod tests {
     use std::io::Cursor;
 
     use rstest::rstest;
 
-    use super::*;
+    use super::{made_up_fits::fits_bytes, *};
 
     const WIDTH: usize = 640;
     const HEIGHT: usize = 480;
@@ -246,62 +278,40 @@ mod tests {
         line: [f64; 2],
         bright: f64,
     ) -> Image {
+        sized([WIDTH, HEIGHT], second, middles, point, line, bright)
+    }
+
+    /// The same, in an image of another size.
+    fn sized(
+        size: [usize; 2],
+        second: u32,
+        middles: &[[f64; 2]],
+        point: [f64; 2],
+        line: [f64; 2],
+        bright: f64,
+    ) -> Image {
         let length = line[0].hypot(line[1]);
-        let date = format!("'2030-01-02T03:04:{second:02}'");
-        let (columns, rows) = (WIDTH.to_string(), HEIGHT.to_string());
+        let date = format!("2030-01-02T03:04:{second:02}");
         // The reference pixel moves against the pointing, so the sky stays where it is.
-        let reference_column = format!("{}", 320.0 - point[0]);
-        let reference_row = format!("{}", 240.0 - point[1]);
-        let cards = [
-            ("SIMPLE", "T"),
-            ("BITPIX", "16"),
-            ("NAXIS", "2"),
-            ("NAXIS1", &columns),
-            ("NAXIS2", &rows),
-            ("BZERO", "32768.0"),
-            ("DATE-OBS", &date),
-            ("EXPTIME", "10.0"),
-            ("OBSLAT", "'10.5'"),
-            ("OBSLON", "'20.25'"),
-            ("OBSALT", "'300'"),
-            ("CTYPE1", "'RA---TAN'"),
-            ("CTYPE2", "'DEC--TAN'"),
-            ("CRPIX1", &reference_column),
-            ("CRPIX2", &reference_row),
-            ("CRVAL1", "150.0"),
-            ("CRVAL2", "2.0"),
-            ("CD1_1", "-0.001"),
-            ("CD2_2", "0.001"),
-        ];
-        let mut bytes: Vec<u8> = cards
-            .iter()
-            .flat_map(|(key, value)| {
-                format!("{:<80}", format!("{key:<8}= {value:>20}")).into_bytes()
-            })
-            .chain(format!("{:<80}", "END").into_bytes())
-            .collect();
-        bytes.resize(2880, b' ');
-        for row in 0..HEIGHT {
-            for column in 0..WIDTH {
-                #[allow(clippy::cast_precision_loss)]
-                let (x, y) = (column as f64 + point[0], row as f64 + point[1]);
-                // A sky with a fixed pattern as its noise.
-                let mut value =
-                    1000.0 + f64::from(u32::try_from((column * 7 + row * 13) % 23).unwrap());
-                for [middle_x, middle_y] in middles {
-                    let (right, down) = (x - middle_x, y - middle_y);
-                    let along = (right * line[0] + down * line[1]) / length;
-                    let across = (down * line[0] - right * line[1]) / length;
-                    if along.abs() <= length / 2.0 {
-                        value += bright * (-across * across / 2.0).exp();
-                    }
+        let reference = [320.0 - point[0], 240.0 - point[1]];
+        let bytes = fits_bytes(size, &date, reference, |column, row| {
+            #[allow(clippy::cast_precision_loss)]
+            let (x, y) = (column as f64 + point[0], row as f64 + point[1]);
+            // A sky with a fixed pattern as its noise.
+            let mut value =
+                1000.0 + f64::from(u32::try_from((column * 7 + row * 13) % 23).unwrap());
+            for [middle_x, middle_y] in middles {
+                let (right, down) = (x - middle_x, y - middle_y);
+                let along = (right * line[0] + down * line[1]) / length;
+                let across = (down * line[0] - right * line[1]) / length;
+                if along.abs() <= length / 2.0 {
+                    value += bright * (-across * across / 2.0).exp();
                 }
-                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                let stored = (value.round() as u16) ^ 0x8000;
-                bytes.extend_from_slice(&stored.to_be_bytes());
             }
-        }
-        bytes.resize(bytes.len().next_multiple_of(2880), 0);
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let value = value.round() as u16;
+            value
+        });
         Image::read(Cursor::new(bytes)).unwrap()
     }
 
@@ -510,7 +520,33 @@ mod tests {
 
         let view = view(&first, &[found], &first, centre_of(&first)).unwrap();
 
-        assert_eq!(view.boxes[0].at_edge, at_edge);
+        assert_eq!(view.boxes[0].at_edge(), at_edge);
+    }
+
+    #[rstest]
+    // 2560 by 480 pixels: a box is exact to about 20 of them.
+    #[case::at_the_left([20.0, 100.0, 120.0, 200.0], true)]
+    #[case::inside_the_left([21.0, 100.0, 121.0, 200.0], false)]
+    #[case::at_the_top([100.0, 20.0, 200.0, 120.0], true)]
+    #[case::inside_the_top([100.0, 21.0, 200.0, 121.0], false)]
+    #[case::at_the_right([100.0, 100.0, 2539.0, 200.0], true)]
+    #[case::inside_the_right([100.0, 100.0, 2538.0, 200.0], false)]
+    #[case::at_the_bottom([100.0, 100.0, 200.0, 459.0], true)]
+    #[case::inside_the_bottom([100.0, 100.0, 200.0, 458.0], false)]
+    fn the_edge_is_wider_on_a_large_image(#[case] edges: [f64; 4], #[case] at_edge: bool) {
+        let first = sized([2560, HEIGHT], 0, &[], [0.0, 0.0], LINE, 0.0);
+        let [left, top, right, bottom] = edges;
+        let found = Detection {
+            left,
+            top,
+            right,
+            bottom,
+            confidence: 0.8,
+        };
+
+        let view = view(&first, &[found], &first, centre_of(&first)).unwrap();
+
+        assert_eq!(view.boxes[0].at_edge(), at_edge);
     }
 
     #[test]
@@ -525,6 +561,77 @@ mod tests {
         assert!((view.exposure_s - 10.0).abs() < f64::EPSILON);
         // The longer side is 640, so the model reads the image at its own size.
         assert!((view.model_px - 1.0).abs() < f64::EPSILON);
+    }
+
+    /// `middle`, moved `aside` pixels to the side of `LINE`.
+    fn beside([x, y]: [f64; 2], aside: f64) -> [f64; 2] {
+        [x - 0.6 * aside, y + 0.8 * aside]
+    }
+
+    /// Three images of `width` columns, with lines drawn at `drawn` places in the middle one
+    /// and as bright as given.
+    fn with_middle(width: usize, drawn: &[([f64; 2], f64)]) -> Vec<(usize, Image)> {
+        let size = [width, HEIGHT];
+        let still = [0.0, 0.0];
+        let first = sized(size, 0, &[MIDDLES[0]], still, LINE, 120.0);
+        let mut middle = sized(size, 20, &[], still, LINE, 0.0);
+        for &(at, bright) in drawn {
+            let line = sized(size, 20, &[at], still, LINE, bright);
+            for (pixel, painted) in middle.pixels.iter_mut().zip(line.pixels) {
+                *pixel = (*pixel).max(painted);
+            }
+        }
+        let last = sized(size, 40, &[MIDDLES[2]], still, LINE, 120.0);
+        vec![(0, first), (1, middle), (2, last)]
+    }
+
+    // 2560 pixels wide, so one pixel of the picture that the model reads is 4 of these, and a
+    // box can be 20 of them off.
+    #[rstest]
+    #[case::to_one_side(14.0)]
+    #[case::to_the_other(-14.0)]
+    #[case::far(22.0)]
+    fn finds_the_line_beside_its_box_on_a_large_image(#[case] aside: f64) {
+        let place = beside(MIDDLES[1], aside);
+        let images = with_middle(2560, &[(place, 120.0)]);
+
+        let analysis = measure(&images, &boxes());
+
+        assert!(is_line(analysis.images[1].streak, place), "{analysis:?}");
+        assert_eq!(analysis.streaks(), 3);
+    }
+
+    #[test]
+    fn prefers_the_line_at_the_expected_place_to_a_brighter_one_beside_it() {
+        let other = beside(MIDDLES[1], 20.0);
+        let images = with_middle(2560, &[(MIDDLES[1], 40.0), (other, 400.0)]);
+
+        let analysis = measure(&images, &boxes());
+
+        let streak = analysis.images[1].streak;
+        assert!(is_line(streak, MIDDLES[1]), "{analysis:?}");
+    }
+
+    // A small image has exact boxes, a place with no box must not take another line, and noise
+    // beside a box is no line.
+    #[rstest]
+    #[case::a_small_image(WIDTH, true, 120.0)]
+    #[case::no_box(2560, false, 120.0)]
+    #[case::nothing_there(2560, true, 0.0)]
+    fn does_not_take_a_line_from_farther_aside(
+        #[case] width: usize,
+        #[case] in_a_box: bool,
+        #[case] bright: f64,
+    ) {
+        let images = with_middle(width, &[(beside(MIDDLES[1], 14.0), bright)]);
+        let mut found = boxes();
+        if !in_a_box {
+            found[1].clear();
+        }
+
+        let analysis = measure(&images, &found);
+
+        assert_eq!(analysis.images[1].streak, None, "{analysis:?}");
     }
 
     #[test]

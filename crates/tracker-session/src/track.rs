@@ -9,6 +9,9 @@ const PADDING: f64 = 12.0;
 const SHORTFALL: f64 = 8.0;
 /// A shorter line is not a moving object: a star or a fault stays in its place.
 const SHORTEST: f64 = 4.0;
+/// The times that the motion is fitted again for a box that is cut by the edge. Each time
+/// halves the error at least.
+const CUT_ROUNDS: usize = 4;
 // shortcut: only the first boxes of each image are tried, which the model gives best first.
 // Search in a smarter way if a real image ever has more.
 const BOXES_TRIED: usize = 20;
@@ -20,8 +23,15 @@ pub(crate) struct Candidate {
     pub at: [f64; 2],
     /// The width and height in image pixels.
     pub size_px: [f64; 2],
-    /// The box touches the edge, so it can show only a part of the line.
-    pub at_edge: bool,
+    /// For columns and for rows: whether the box touches the first and the last edge. A box
+    /// that does can show only a part of the line.
+    pub touches: [[bool; 2]; 2],
+}
+
+impl Candidate {
+    pub(crate) fn at_edge(&self) -> bool {
+        self.touches.iter().flatten().any(|&touches| touches)
+    }
 }
 
 /// What one image says about where a moving object can be.
@@ -48,6 +58,31 @@ impl View {
             (a * offset[1] - c * offset[0]) / determinant,
         ]
     }
+
+    /// The middle of the whole line, on the plane, when `found` shows only a part of `line`.
+    /// It is the middle of the box when the box is not cut.
+    fn middle_of_line(&self, found: &Candidate, line: [f64; 2]) -> [f64; 2] {
+        // The part of the line that is missing, by the cut side that says the most. Its sign
+        // is the way along the line that leads off the image there.
+        let missing = (0..2)
+            .filter_map(|axis| {
+                let side = match found.touches[axis] {
+                    [true, false] => -1.0,
+                    [false, true] => 1.0,
+                    _ => return None,
+                };
+                let part = 1.0 - found.size_px[axis] / line[axis].abs();
+                (part > 0.0).then(|| part.copysign(side * line[axis]))
+            })
+            .max_by(|a, b| a.abs().total_cmp(&b.abs()))
+            .unwrap_or(0.0);
+        let [column, row] = line.map(|length| length * missing / 2.0);
+        let [[a, b], [c, d]] = self.scale;
+        [
+            found.at[0] + a * column + b * row,
+            found.at[1] + c * column + d * row,
+        ]
+    }
 }
 
 /// The motion of one object through the images.
@@ -61,16 +96,6 @@ pub(crate) struct Track {
     pub origin: [f64; 2],
 }
 
-/// A motion, and what speaks for it.
-struct Judged {
-    track: Track,
-    /// The number of boxes on it, and how many of them are not at the edge.
-    boxes: usize,
-    whole: usize,
-    /// How far the boxes are from it, in pixels of the picture that the model reads.
-    misfit: f64,
-}
-
 impl Track {
     pub(crate) fn place(&self, time_s: f64) -> [f64; 2] {
         [0, 1].map(|axis| self.origin[axis] + self.velocity[axis] * time_s)
@@ -80,6 +105,16 @@ impl Track {
     pub(crate) fn line(&self, view: &View) -> [f64; 2] {
         view.pixels(self.velocity.map(|speed| speed * view.exposure_s))
     }
+}
+
+/// A motion, and what speaks for it.
+struct Judged {
+    track: Track,
+    /// The number of boxes on it, and how many of them are not at the edge.
+    boxes: usize,
+    whole: usize,
+    /// How far the boxes are from it, in pixels of the picture that the model reads.
+    misfit: f64,
 }
 
 /// The steady motion that the most images show, and of those the one that fits the boxes best.
@@ -121,18 +156,27 @@ fn judge(views: &[View], picks: Vec<Option<usize>>) -> Option<Judged> {
         .collect();
     // A box at the edge has its middle beside the middle of the line, so it does not set the
     // motion when two others can.
-    let whole = chosen.iter().filter(|(_, found)| !found.at_edge).count();
+    let whole = chosen.iter().filter(|(_, found)| !found.at_edge()).count();
     let (velocity, origin) = steady_motion(
         chosen
             .iter()
-            .filter(|(_, found)| whole < 2 || !found.at_edge)
+            .filter(|(_, found)| whole < 2 || !found.at_edge())
             .map(|(view, found)| (view.time_s, found.at)),
     )?;
-    let track = Track {
+    let mut track = Track {
         picks,
         velocity,
         origin,
     };
+    if whole < 2 {
+        // It must set the motion, so move its middle out to that of the line, and fit again.
+        for _ in 0..CUT_ROUNDS {
+            (track.velocity, track.origin) = steady_motion(chosen.iter().map(|(view, found)| {
+                let line = track.line(view);
+                (view.time_s, view.middle_of_line(found, line))
+            }))?;
+        }
+    }
 
     let mut misfit = 0.0;
     for (view, found) in &chosen {
@@ -146,18 +190,18 @@ fn judge(views: &[View], picks: Vec<Option<usize>>) -> Option<Judged> {
         let along = (miss[0] * line[0] + miss[1] * line[1]) / length;
         let across = (miss[1] * line[0] - miss[0] * line[1]) / length;
         let slack = SLACK * view.model_px;
-        let part = if found.at_edge { length / 2.0 } else { 0.0 };
+        let part = if found.at_edge() { length / 2.0 } else { 0.0 };
         if across.abs() > slack || along.abs() > slack + part {
             return None;
         }
         let mut wrong_size = 0.0;
         for axis in 0..2 {
             let more = found.size_px[axis] - line[axis].abs();
-            let too_small = !found.at_edge && more < -SHORTFALL * view.model_px;
+            let too_small = !found.at_edge() && more < -SHORTFALL * view.model_px;
             if more > PADDING * view.model_px || too_small {
                 return None;
             }
-            wrong_size += if found.at_edge {
+            wrong_size += if found.at_edge() {
                 more.max(0.0)
             } else {
                 more.abs()
@@ -209,12 +253,19 @@ mod tests {
     /// The object moves 4 pixels right and 3 down in each second, so a line of 10 s is 40 by 30.
     const SPEED: [f64; 2] = [-0.004, -0.003];
 
+    /// A box that touches no edge, and one that touches each.
+    const NONE: [[bool; 2]; 2] = [[false, false], [false, false]];
+    const LEFT: [[bool; 2]; 2] = [[true, false], [false, false]];
+    const RIGHT: [[bool; 2]; 2] = [[false, true], [false, false]];
+    const TOP: [[bool; 2]; 2] = [[false, false], [true, false]];
+    const BOTTOM: [[bool; 2]; 2] = [[false, false], [false, true]];
+
     /// The box of the line that the object draws in the image at `time_s`.
     fn true_box(time_s: f64) -> Candidate {
         Candidate {
             at: [SPEED[0] * time_s, SPEED[1] * time_s],
             size_px: [46.0, 36.0],
-            at_edge: false,
+            touches: NONE,
         }
     }
 
@@ -369,7 +420,7 @@ mod tests {
         let mut views = steady();
         let last = &mut views[2].boxes[0];
         // Half of the line is off the image, and the middle of the box moves back with it.
-        last.at_edge = true;
+        last.touches = RIGHT;
         last.size_px = [16.0, 12.0];
         last.at = shifted(last.at, -20.0, -15.0);
 
@@ -389,7 +440,7 @@ mod tests {
     fn a_box_at_the_edge_must_still_be_beside_the_line() {
         let mut views = steady();
         let last = &mut views[2].boxes[0];
-        last.at_edge = true;
+        last.touches = RIGHT;
         last.at = shifted(last.at, -15.0, 20.0);
 
         assert_eq!(picks(&views).unwrap()[2], None);
@@ -398,11 +449,68 @@ mod tests {
     #[test]
     fn two_boxes_at_the_edge_still_give_a_motion() {
         let mut views = steady();
-        views[0].boxes[0].at_edge = true;
-        views[1].boxes[0].at_edge = true;
+        views[0].boxes[0].touches = LEFT;
+        views[1].boxes[0].touches = BOTTOM;
         views[2].boxes.clear();
 
         assert_eq!(picks(&views), Some(vec![Some(0), Some(0), None]));
+    }
+
+    // The object moves right and down, or with `way` at -1 left and up. The box shows 16 by 12
+    // pixels of the line of 40 by 30, and its middle is the middle of that part: 12 by 9 pixels
+    // in from the middle of the line.
+    #[rstest]
+    #[case::leaves_at_the_right(1.0, 2, RIGHT, -1.0)]
+    #[case::leaves_at_the_bottom(1.0, 2, BOTTOM, -1.0)]
+    #[case::comes_in_at_the_left(1.0, 0, LEFT, 1.0)]
+    #[case::comes_in_at_the_top(1.0, 0, TOP, 1.0)]
+    #[case::leaves_at_the_left(-1.0, 2, LEFT, 1.0)]
+    #[case::leaves_at_the_top(-1.0, 2, TOP, 1.0)]
+    #[case::comes_in_at_the_right(-1.0, 0, RIGHT, -1.0)]
+    #[case::comes_in_at_the_bottom(-1.0, 0, BOTTOM, -1.0)]
+    // Both sides are cut: the columns lose more than the rows, so they say how much is missing.
+    #[case::at_a_corner(1.0, 2, [[false, true], [false, true]], -1.0)]
+    fn a_cut_box_does_not_pull_the_motion_when_an_image_has_no_box(
+        #[case] way: f64,
+        #[case] cut: usize,
+        #[case] touches: [[bool; 2]; 2],
+        #[case] inward: f64,
+    ) {
+        let mut views = steady();
+        for view in &mut views {
+            view.boxes[0].at = view.boxes[0].at.map(|at| way * at);
+        }
+        views[1].boxes.clear();
+        let found = &mut views[cut].boxes[0];
+        found.touches = touches;
+        // At a corner, the rows lose little: a box is a bit larger than its line.
+        let corner = touches[0] != [false; 2] && touches[1] != [false; 2];
+        found.size_px = if corner { [16.0, 24.0] } else { [16.0, 12.0] };
+        found.at = shifted(found.at, 12.0 * inward, 9.0 * inward);
+
+        let track = find(&views).unwrap();
+
+        assert_eq!(track.picks.iter().flatten().count(), 2);
+        // Each round of the fit halves the error at least.
+        let (got, time) = (track.place(20.0), 20.0);
+        let want = SPEED.map(|speed| way * speed * time);
+        assert!(
+            (got[0] - want[0]).hypot(got[1] - want[1]) < 0.001,
+            "{track:?}"
+        );
+    }
+
+    // A box of the full size at the edge is not cut, whatever its place.
+    #[test]
+    fn a_whole_box_at_the_edge_stays_where_it_is() {
+        let mut views = steady();
+        views[0].boxes[0].touches = LEFT;
+        views[1].boxes.clear();
+        views[2].boxes[0].touches = RIGHT;
+
+        let track = find(&views).unwrap();
+
+        assert!(close(track.velocity, SPEED), "{track:?}");
     }
 
     #[test]
@@ -410,7 +518,7 @@ mod tests {
         let still = Candidate {
             at: [0.0, 0.0],
             size_px: [20.0, 20.0],
-            at_edge: false,
+            touches: NONE,
         };
         let views = [0.0, 20.0, 40.0].map(|time| view(time, vec![still]));
 
@@ -449,7 +557,7 @@ mod tests {
         let other = |time_s: f64| Candidate {
             at: shifted([0.002 * time_s, 0.0], 0.0, 300.0),
             size_px: [26.0, 6.0],
-            at_edge: false,
+            touches: NONE,
         };
         // The boxes of the two are listed in another order in the middle image.
         let views = [

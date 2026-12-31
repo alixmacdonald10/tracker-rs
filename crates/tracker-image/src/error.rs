@@ -14,6 +14,7 @@ pub enum ErrorCode {
     ModelOpen = 1008,
     BadModel = 1009,
     ModelRun = 1010,
+    ModelTooLarge = 1011,
 }
 
 #[derive(Debug, Error)]
@@ -55,6 +56,8 @@ impl ImageError {
 pub enum DetectError {
     #[error("cannot open the model file")]
     ModelOpen(#[source] std::io::Error),
+    #[error("the model file is too large")]
+    ModelTooLarge,
     #[error("not a usable streak model: {0}")]
     BadModel(String),
     #[error("the model did not run: {0}")]
@@ -67,6 +70,7 @@ impl DetectError {
     pub fn code(&self) -> ErrorCode {
         match self {
             Self::ModelOpen(_) => ErrorCode::ModelOpen,
+            Self::ModelTooLarge => ErrorCode::ModelTooLarge,
             Self::BadModel(_) => ErrorCode::BadModel,
             Self::ModelRun(_) => ErrorCode::ModelRun,
         }
@@ -96,6 +100,7 @@ mod tests {
     #[case(DetectError::ModelOpen(std::io::Error::other("")), 1008)]
     #[case(DetectError::BadModel(String::new()), 1009)]
     #[case(DetectError::ModelRun(String::new()), 1010)]
+    #[case(DetectError::ModelTooLarge, 1011)]
     fn model_codes(#[case] error: DetectError, #[case] code: u32) {
         assert_eq!(error.code() as u32, code);
     }

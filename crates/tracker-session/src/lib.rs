@@ -8,7 +8,8 @@ mod group;
 mod settings;
 mod track;
 
-pub use analyse::{Analysis, IMAGES_USED, Measured, analyse, images_used};
+pub(crate) use analyse::IMAGES_USED;
+pub use analyse::{Analysis, Measured, analyse, images_used};
 pub use error::{AnalyseError, ErrorCode, SessionError, SettingsError, Unread};
 pub use folder::{Folder, Unreadable, open_folder};
 pub use group::{Group, ImageFile, group};
