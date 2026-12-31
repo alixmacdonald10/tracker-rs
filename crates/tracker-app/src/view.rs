@@ -1,0 +1,575 @@
+//! The window: the groups of the open folder and the images of one group.
+
+use std::{
+    collections::HashMap,
+    error::Error as _,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+use gpui::{
+    AnyElement, Context, Div, ElementId, FocusHandle, ObjectFit, PathPromptOptions, RenderImage,
+    ScrollHandle, SharedString, Stateful, Task, Window, actions, div, img, prelude::*, px, rgb,
+};
+use image::Frame;
+use tracker_session::{
+    Folder, Group, Image, ImageError, ImageFile, Unread, Unreadable, open_folder,
+};
+
+use crate::picture::picture;
+
+actions!(
+    tracker,
+    [
+        OpenFolder,
+        Quit,
+        PreviousGroup,
+        NextGroup,
+        PreviousImage,
+        NextImage
+    ]
+);
+
+/// What the window says when a header has no plate solution.
+const NO_SKY: &str = "no sky coordinates in the header (plate-solve the image first)";
+/// The fewest images that an analysis can use.
+const FEWEST_IMAGES: usize = 3;
+
+const BACKGROUND: u32 = 0x0010_1418;
+const PANEL: u32 = 0x0018_1e24;
+const LINE: u32 = 0x002c_353e;
+const HOVER: u32 = 0x0023_2b33;
+const SELECTED: u32 = 0x002d_4a66;
+const TEXT: u32 = 0x00d7_dde3;
+const MUTED: u32 = 0x007c_8894;
+
+enum State {
+    Empty,
+    Reading,
+    Open(PathBuf, Folder),
+    Failed(String),
+}
+
+enum Picture {
+    /// Dropping the task stops the work.
+    Loading {
+        _task: Task<()>,
+    },
+    Ready(Arc<RenderImage>),
+    Failed(String),
+}
+
+/// The group and the image on screen, both counted from 0.
+#[derive(Clone, Copy, Default)]
+struct Shown {
+    group: usize,
+    image: usize,
+}
+
+pub struct Tracker {
+    focus: FocusHandle,
+    state: State,
+    shown: Shown,
+    /// The pictures of the shown group, each made when it is first shown.
+    pictures: HashMap<usize, Picture>,
+    /// Keeps the shown group in sight in a long list.
+    group_list: ScrollHandle,
+    /// The folder read in progress. A new one stops the old one.
+    reading: Task<()>,
+}
+
+impl Tracker {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        Self {
+            focus,
+            state: State::Empty,
+            shown: Shown::default(),
+            pictures: HashMap::new(),
+            group_list: ScrollHandle::new(),
+            reading: Task::ready(()),
+        }
+    }
+
+    /// Reads the images in `path` and shows the first one.
+    pub fn open(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.drop_pictures(window, cx);
+        self.state = State::Reading;
+        self.shown = Shown::default();
+        self.group_list.scroll_to_item(0);
+        let read = cx.background_executor().spawn({
+            let path = path.clone();
+            async move { open_folder(&path) }
+        });
+        self.reading = cx.spawn(async move |this, cx| {
+            let read = read.await;
+            // An error here means that the window is closed, so there is nothing to show.
+            let _ = this.update(cx, |this, cx| {
+                this.state = match read {
+                    Ok(folder) => State::Open(path, folder),
+                    Err(error) => State::Failed(match error.source() {
+                        Some(cause) => format!("{error}: {cause}"),
+                        None => error.to_string(),
+                    }),
+                };
+                this.load_shown(cx);
+                cx.notify();
+            });
+        });
+        cx.notify();
+    }
+
+    fn choose_folder(window: &mut Window, cx: &mut Context<Self>) {
+        let chosen = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Open".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let answer = chosen.await;
+            // An error here means that the window is closed, so there is nothing to show.
+            let _ = this.update_in(cx, |this, window, cx| match answer {
+                Ok(Ok(Some(paths))) => {
+                    if let Some(path) = paths.into_iter().next() {
+                        this.open(path, window, cx);
+                    }
+                }
+                // The user closed the dialog.
+                Ok(Ok(None)) | Err(_) => {}
+                Ok(Err(cause)) => {
+                    this.drop_pictures(window, cx);
+                    this.state = State::Failed(format!("cannot show the folder dialog: {cause}"));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn groups(&self) -> &[Group] {
+        match &self.state {
+            State::Open(_, folder) => &folder.groups,
+            _ => &[],
+        }
+    }
+
+    fn shown_group(&self) -> &[ImageFile] {
+        self.groups()
+            .get(self.shown.group)
+            .map_or(&[], Vec::as_slice)
+    }
+
+    fn show(&mut self, shown: Shown, window: &mut Window, cx: &mut Context<Self>) {
+        if shown.group != self.shown.group {
+            self.drop_pictures(window, cx);
+            self.group_list.scroll_to_item(shown.group);
+        }
+        self.shown = shown;
+        self.load_shown(cx);
+        cx.notify();
+    }
+
+    fn step_group(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let group = step(self.shown.group, by, self.groups().len());
+        if group != self.shown.group {
+            self.show(Shown { group, image: 0 }, window, cx);
+        }
+    }
+
+    fn step_image(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let image = step(self.shown.image, by, self.shown_group().len());
+        let group = self.shown.group;
+        self.show(Shown { group, image }, window, cx);
+    }
+
+    /// GPUI keeps each picture in video memory until it is told to drop it.
+    fn drop_pictures(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for (_, shown) in self.pictures.drain() {
+            if let Picture::Ready(picture) = shown {
+                cx.drop_image(picture, Some(window));
+            }
+        }
+    }
+
+    /// Makes the picture of the shown image, unless it is made or on its way.
+    fn load_shown(&mut self, cx: &mut Context<Self>) {
+        let index = self.shown.image;
+        let Some(file) = self.shown_group().get(index) else {
+            return;
+        };
+        if self.pictures.contains_key(&index) {
+            return;
+        }
+        let path = file.path.clone();
+        let made = cx.background_executor().spawn(async move {
+            Image::open(&path).map(|image| {
+                let picture = picture(image.width, image.height, &image.pixels);
+                Arc::new(RenderImage::new(vec![Frame::new(picture)]))
+            })
+        });
+        let task = cx.spawn(async move |this, cx| {
+            let made = made.await;
+            // An error here means that the window is closed, so there is nothing to show.
+            let _ = this.update(cx, |this, cx| {
+                let picture = match made {
+                    Ok(picture) => Picture::Ready(picture),
+                    Err(cause) => Picture::Failed(reason(&cause)),
+                };
+                this.pictures.insert(index, picture);
+                cx.notify();
+            });
+        });
+        self.pictures
+            .insert(index, Picture::Loading { _task: task });
+    }
+
+    fn toolbar(&self, cx: &mut Context<Self>) -> Div {
+        let folder = match &self.state {
+            State::Open(path, _) => path.display().to_string(),
+            _ => String::new(),
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .p_2()
+            .bg(rgb(PANEL))
+            .border_b_1()
+            .border_color(rgb(LINE))
+            .child("TRACKER")
+            .child(
+                button("open", "Open folder", false)
+                    .on_click(cx.listener(|_, _, window, cx| Self::choose_folder(window, cx))),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(rgb(MUTED))
+                    .child(folder),
+            )
+    }
+
+    fn sidebar(&self, cx: &mut Context<Self>) -> Div {
+        let rows = self.groups().iter().enumerate().map(|(index, group)| {
+            let count = group.len();
+            let plural = if count == 1 { "" } else { "s" };
+            div()
+                .id(("group", index))
+                .px_2()
+                .py_1()
+                .cursor_pointer()
+                .when(index == self.shown.group, |row| row.bg(rgb(SELECTED)))
+                .hover(|row| row.bg(rgb(HOVER)))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let shown = Shown {
+                        group: index,
+                        image: 0,
+                    };
+                    this.show(shown, window, cx);
+                }))
+                .child(format!("group {}", index + 1))
+                .child(
+                    div()
+                        .text_color(rgb(MUTED))
+                        .child(format!("{count} image{plural}")),
+                )
+        });
+        let why_not = match self.shown_group().len() {
+            0 => "",
+            count if count < FEWEST_IMAGES => "Needs 3 images.",
+            _ => "Not built yet.",
+        };
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(px(180.0))
+            .bg(rgb(PANEL))
+            .border_r_1()
+            .border_color(rgb(LINE))
+            .child(div().p_2().text_color(rgb(MUTED)).child("GROUPS"))
+            .child(
+                div()
+                    .id("groups")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.group_list)
+                    .children(rows),
+            )
+            .child(
+                div()
+                    .p_2()
+                    .child(
+                        div()
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(rgb(LINE))
+                            .text_color(rgb(MUTED))
+                            .child("Analyse"),
+                    )
+                    .child(div().pt_1().text_color(rgb(MUTED)).child(why_not)),
+            )
+    }
+
+    fn image_panel(&self, root: &Path, cx: &mut Context<Self>) -> Div {
+        let tabs = (0..self.shown_group().len()).map(|index| {
+            button(
+                ("image", index),
+                (index + 1).to_string(),
+                index == self.shown.image,
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                let group = this.shown.group;
+                let shown = Shown {
+                    group,
+                    image: index,
+                };
+                this.show(shown, window, cx);
+            }))
+        });
+        let picture: AnyElement = match self.pictures.get(&self.shown.image) {
+            // Out of the layout, so that the shape of the image cannot make the panel taller.
+            Some(Picture::Ready(picture)) => img(picture.clone())
+                .absolute()
+                .inset_0()
+                .size_full()
+                .object_fit(ObjectFit::Contain)
+                .into_any_element(),
+            Some(Picture::Failed(why)) => message(why.clone()),
+            _ => message("Reading the image…"),
+        };
+        let caption = self
+            .shown_group()
+            .get(self.shown.image)
+            .map_or_default(|file| caption(root, file));
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_1()
+                    .p_2()
+                    .child(div().pr_2().text_color(rgb(MUTED)).child("IMAGE"))
+                    .children(tabs),
+            )
+            .child(div().relative().flex_1().min_h_0().mx_2().child(picture))
+            .child(div().p_2().truncate().text_color(rgb(MUTED)).child(caption))
+    }
+
+    fn main_panel(&self, cx: &mut Context<Self>) -> Div {
+        let panel = div().flex().flex_col().flex_1().min_w_0();
+        let (root, folder) = match &self.state {
+            State::Empty => return panel.child(message("Open a folder of FITS images.")),
+            State::Reading => return panel.child(message("Reading the folder…")),
+            State::Failed(why) => return panel.child(message(why.clone())),
+            State::Open(root, folder) => (root, folder),
+        };
+        let images = if !folder.groups.is_empty() {
+            self.image_panel(root, cx)
+        } else if folder.unreadable.is_empty() {
+            div()
+                .flex_1()
+                .child(message("No FITS images in this folder."))
+        } else {
+            div().flex_1().child(message("No image could be read."))
+        };
+        panel
+            .child(images)
+            .when(!folder.unreadable.is_empty(), |panel| {
+                panel.child(not_read(root, &folder.unreadable))
+            })
+    }
+}
+
+impl Render for Tracker {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .key_context("Tracker")
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|_, _: &OpenFolder, window, cx| {
+                Self::choose_folder(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &PreviousGroup, window, cx| {
+                this.step_group(-1, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &NextGroup, window, cx| {
+                this.step_group(1, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &PreviousImage, window, cx| {
+                this.step_image(-1, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &NextImage, window, cx| {
+                this.step_image(1, window, cx);
+            }))
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(rgb(BACKGROUND))
+            .text_color(rgb(TEXT))
+            .text_sm()
+            .child(self.toolbar(cx))
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.sidebar(cx))
+                    .child(self.main_panel(cx)),
+            )
+    }
+}
+
+fn button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    selected: bool,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .px_2()
+        .py_1()
+        .rounded_md()
+        .border_1()
+        .border_color(rgb(LINE))
+        .cursor_pointer()
+        .when(selected, |button| button.bg(rgb(SELECTED)))
+        .hover(|button| button.bg(rgb(HOVER)))
+        .child(label.into())
+}
+
+/// A line of text in the middle of the space it is given.
+fn message(text: impl Into<SharedString>) -> AnyElement {
+    div()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .p_4()
+        .text_color(rgb(MUTED))
+        .child(text.into())
+        .into_any_element()
+}
+
+/// The files and folders that are not read, each with the reason.
+fn not_read(root: &Path, unreadable: &[Unreadable]) -> Stateful<Div> {
+    let rows = unreadable.iter().map(|file| {
+        let name = name_in(root, &file.path);
+        let why = match &file.cause {
+            Unread::Image(cause) => reason(cause),
+            Unread::LinkedFolder => file.cause.to_string(),
+        };
+        div().child(format!("{name}: {why}"))
+    });
+    div()
+        .id("not-read")
+        .flex_none()
+        .max_h(px(120.0))
+        .overflow_y_scroll()
+        .p_2()
+        .bg(rgb(PANEL))
+        .border_t_1()
+        .border_color(rgb(LINE))
+        .child(
+            div()
+                .text_color(rgb(MUTED))
+                .child(format!("NOT READ: {}", unreadable.len())),
+        )
+        .children(rows)
+}
+
+/// The start time, exposure and name of one image. The name is last, so that a long one is
+/// the part that is cut off.
+fn caption(root: &Path, file: &ImageFile) -> String {
+    let name = name_in(root, &file.path);
+    format!("{}   {} s exposure   {name}", file.start, file.exposure_s)
+}
+
+/// The path of a file as the window shows it: from the open folder.
+fn name_in(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .display()
+        .to_string()
+}
+
+/// What the window says about a file that cannot be read.
+fn reason(cause: &ImageError) -> String {
+    match cause {
+        // A plate solution writes these cards.
+        ImageError::MissingKeyword(key)
+            if ["CTYPE", "CRVAL", "CRPIX", "CD"]
+                .iter()
+                .any(|card| key.starts_with(card)) =>
+        {
+            NO_SKY.to_owned()
+        }
+        ImageError::Open(why) => format!("cannot open it: {why}"),
+        other => other.to_string(),
+    }
+}
+
+/// The index that is `by` places from `index`, in a list of `count`. It stops at both ends.
+fn step(index: usize, by: isize, count: usize) -> usize {
+    index.saturating_add_signed(by).min(count.saturating_sub(1))
+}
+
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
+
+    use super::*;
+
+    #[rstest]
+    #[case::forward(1, 1, 3, 2)]
+    #[case::back(1, -1, 3, 0)]
+    #[case::stops_at_the_end(2, 1, 3, 2)]
+    #[case::stops_at_the_start(0, -1, 3, 0)]
+    #[case::nothing_to_step_through(0, 1, 0, 0)]
+    fn steps(#[case] index: usize, #[case] by: isize, #[case] count: usize, #[case] to: usize) {
+        assert_eq!(step(index, by, count), to);
+    }
+
+    #[rstest]
+    #[case("CTYPE1")]
+    #[case("CTYPE2")]
+    #[case("CRVAL1")]
+    #[case("CRPIX2")]
+    #[case("CD1_1")]
+    fn a_missing_sky_card_means_no_plate_solution(#[case] key: &'static str) {
+        assert_eq!(reason(&ImageError::MissingKeyword(key)), NO_SKY);
+    }
+
+    #[rstest]
+    #[case::another_card(ImageError::MissingKeyword("EXPTIME"))]
+    #[case::a_bad_sky_card(ImageError::BadKeyword("CRVAL2"))]
+    fn other_errors_keep_their_own_words(#[case] cause: ImageError) {
+        assert_eq!(reason(&cause), cause.to_string());
+    }
+
+    #[rstest]
+    #[case::in_the_folder("/data/a.fit", "a.fit")]
+    #[case::in_a_subfolder("/data/night-1/a.fit", "night-1/a.fit")]
+    #[case::outside_the_folder("/elsewhere/a.fit", "/elsewhere/a.fit")]
+    fn names_a_file_from_the_open_folder(#[case] path: &str, #[case] name: &str) {
+        assert_eq!(name_in(Path::new("/data"), Path::new(path)), name);
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_opened_says_why() {
+        let cause = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        let why = cause.to_string();
+
+        assert!(reason(&ImageError::Open(cause)).contains(&why));
+    }
+}

@@ -2,7 +2,21 @@
 
 Find satellites in telescope images, name them from a catalogue and draw their orbits.
 
-**Status:** `tracker-image` reads FITS images. There is no window yet. See [the plan](docs/plan.md).
+**Status:** the window opens a folder, groups the images and shows them. It does not analyse them
+yet. See [the plan](docs/plan.md). It is built and tried only on macOS.
+
+## Use
+
+Start the app and press **Open folder** (⌘O). It reads every `.fit`, `.fits` and `.fts` file in
+the folder and its subfolders. It does not follow linked folders. Choose a group with ↑ and ↓,
+and an image with ← and →.
+
+## What the images must have
+
+- Sky coordinates in the FITS header (a plate solution).
+- A telescope that follows the stars, so that the object leaves a streak.
+- One moving object in each group.
+- A high orbit.
 
 ## Commands
 
@@ -14,8 +28,8 @@ cargo run -p tracker-app
 
 ## Local images
 
-The images are not part of this repository. Tests read them from `../tracker-data/images`.
-To use a different folder, set `TRACKER_IMAGES`.
+The images are not part of this repository. Tests read them from `../tracker-data/images`, with
+one group in each subfolder. To use a different folder, set `TRACKER_IMAGES`.
 
 The local tests compare each image with answers from astropy. Write them before the first run, and
 again when the images change. This needs [uv](https://docs.astral.sh/uv/).
