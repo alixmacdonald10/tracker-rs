@@ -4,7 +4,7 @@ Find satellites in telescope images, name them from a catalogue and draw their o
 
 **Status:** the window opens a folder, groups the images, shows them beside a globe and finds
 the streaks of a moving object. It does not name the object or fit an orbit yet, so the orbit on
-the globe is a made-up sample. See [the plan](docs/plan.md). It is built and tried only on macOS.
+the globe is a made-up sample. See [the plan](docs/plan.md). It is tried only on macOS.
 
 ## Use
 

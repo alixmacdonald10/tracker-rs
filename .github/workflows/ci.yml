@@ -6,8 +6,9 @@ on:
 
 jobs:
   check:
-    # macOS, because the window is built and checked only there.
-    runs-on: macos-latest
+    # Linux, because GitHub often has no free macOS runner. The window builds here with no
+    # display support, so check the macOS build and the window on a Mac.
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
