@@ -27,8 +27,9 @@ pub enum CatalogueError {
     NoLogin,
     #[error("cannot get a reply from Space-Track")]
     Request(#[source] Box<ureq::Error>),
-    #[error("Space-Track answered with status {0}")]
-    Status(u16),
+    /// `reply` is the start of what Space-Track says about it. It can be empty.
+    #[error("Space-Track answered with status {status}{}", after_colon(.reply))]
+    Status { status: u16, reply: String },
     #[error("Space-Track refused the login")]
     LoginRefused,
     #[error("Space-Track has no records around {0}")]
@@ -48,13 +49,21 @@ impl CatalogueError {
         match self {
             Self::NoLogin => ErrorCode::NoLogin,
             Self::Request(_) => ErrorCode::Request,
-            Self::Status(_) => ErrorCode::Status,
+            Self::Status { .. } => ErrorCode::Status,
             Self::LoginRefused => ErrorCode::LoginRefused,
             Self::NoRecords(_) => ErrorCode::NoRecords,
             Self::BadReply => ErrorCode::BadReply,
             Self::Cache(_) => ErrorCode::Cache,
             Self::BadCache(_) => ErrorCode::BadCache,
         }
+    }
+}
+
+fn after_colon(reply: &str) -> String {
+    if reply.is_empty() {
+        String::new()
+    } else {
+        format!(": {reply}")
     }
 }
 
@@ -69,7 +78,7 @@ mod tests {
     #[rstest]
     #[case(CatalogueError::NoLogin, 3001)]
     #[case(CatalogueError::Request(Box::new(ureq::Error::HostNotFound)), 3002)]
-    #[case(CatalogueError::Status(500), 3003)]
+    #[case(CatalogueError::Status { status: 500, reply: String::new() }, 3003)]
     #[case(CatalogueError::LoginRefused, 3004)]
     #[case(CatalogueError::NoRecords(Day::of(Instant::J2000)), 3005)]
     #[case(CatalogueError::BadReply, 3006)]

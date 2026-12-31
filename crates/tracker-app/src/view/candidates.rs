@@ -89,7 +89,11 @@ impl Tracker {
                 this.download.running = None;
                 match made {
                     Ok(settings) => this.search_again(day, &settings, cx),
-                    Err(why) => this.download.failed = Some((day, why)),
+                    Err(why) => {
+                        // The window's text cannot be copied, and this can. It holds no login.
+                        eprintln!("download failed: {why}");
+                        this.download.failed = Some((day, why));
+                    }
                 }
                 cx.notify();
             });
