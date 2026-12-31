@@ -37,6 +37,9 @@ struct Panel {
     rows: Vec<Row>,
     /// The day that the button downloads, and whether it can be pressed now.
     download: Option<(Day, bool)>,
+    /// Why the last download of that day failed. It goes under the button, which it must not
+    /// push out of sight.
+    failure: Option<String>,
 }
 
 /// One candidate.
@@ -155,7 +158,8 @@ impl Tracker {
                 .child(div().text_color(rgb(MUTED)).child("CANDIDATES"))
                 .children(panel.lines.into_iter().map(|line| div().child(line)))
                 .children(panel.rows.into_iter().map(row))
-                .children(press),
+                .children(press)
+                .children(panel.failure.map(|why| div().child(why))),
         )
     }
 }
@@ -185,6 +189,7 @@ fn panel(catalogue: &Catalogue, download: &Download) -> Option<Panel> {
         lines: Vec::new(),
         rows: Vec::new(),
         download: None,
+        failure: None,
     };
     match catalogue {
         Catalogue::Searching { .. } => shown.lines.push("Searching the catalogue…".to_owned()),
@@ -215,7 +220,7 @@ fn offer(shown: &mut Panel, day: Day, download: &Download) {
         .as_ref()
         .filter(|(failed, _)| *failed == day)
     {
-        shown.lines.push(why.clone());
+        shown.failure = Some(why.clone());
     }
     shown.download = Some((day, download.running.is_none()));
 }
@@ -447,14 +452,15 @@ mod tests {
     }
 
     #[rstest]
-    #[case::of_this_day(Some(2), None, &["Downloading the catalogue for 2030-01-02…"], false)]
-    #[case::of_another_day(Some(3), None, &["Downloading the catalogue for 2030-01-03…"], false)]
-    #[case::failed_for_this_day(None, Some(2), &["why"], true)]
-    #[case::failed_for_another_day(None, Some(3), &[], true)]
+    #[case::of_this_day(Some(2), None, &["Downloading the catalogue for 2030-01-02…"], None, false)]
+    #[case::of_another_day(Some(3), None, &["Downloading the catalogue for 2030-01-03…"], None, false)]
+    #[case::failed_for_this_day(None, Some(2), &[], Some("why"), true)]
+    #[case::failed_for_another_day(None, Some(3), &[], None, true)]
     fn says_how_the_download_goes(
         #[case] running: Option<i32>,
         #[case] failed: Option<i32>,
         #[case] said: &[&str],
+        #[case] failure: Option<&str>,
         #[case] ready: bool,
     ) {
         let download = Download {
@@ -466,6 +472,7 @@ mod tests {
 
         assert_eq!(shown.lines[1..], *said);
         assert_eq!(shown.download, Some((day(2), ready)));
+        assert_eq!(shown.failure.as_deref(), failure);
     }
 
     #[rstest]

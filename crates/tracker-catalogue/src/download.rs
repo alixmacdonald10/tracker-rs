@@ -23,6 +23,8 @@ const MOST_READ_OF_A_REFUSAL: u64 = 4 * 1024;
 const MOST_SHOWN_OF_A_REFUSAL: usize = 300;
 /// A cookie value this long is taken to be a session, and is hidden in a refusal.
 const SHORTEST_SESSION: usize = 8;
+/// What stands for a reply that holds the password or the session.
+const NOT_SHOWN: &str = "its reply is not shown, because it holds your login";
 
 /// The login of a Space-Track account. Its debug text holds neither part.
 #[derive(Debug)]
@@ -151,7 +153,9 @@ fn accepted(
 ) -> Result<(), CatalogueError> {
     match reply.status().as_u16() {
         200 => Ok(()),
-        401 => Err(CatalogueError::LoginRefused),
+        // With no session yet, it is the login that is refused. Later it is the query, and the
+        // reply says why.
+        401 if session.is_empty() => Err(CatalogueError::LoginRefused),
         status => {
             let reply = refusal(reply.body_mut().as_reader(), login, session);
             Err(CatalogueError::Status { status, reply })
@@ -160,26 +164,30 @@ fn accepted(
 }
 
 /// The start of what Space-Track says with a refusal, as one line that holds no login and no
-/// session.
+/// session. A reply that holds the password or the session is not shown at all.
 fn refusal(body: impl Read, login: &Login, session: &str) -> String {
     let mut bytes = Vec::new();
     // What arrived is worth showing, even when the rest did not.
     let _ = body.take(MOST_READ_OF_A_REFUSAL).read_to_end(&mut bytes);
     let mut text = String::from_utf8_lossy(&bytes).into_owned();
-    // A reply that sends the form back holds the password with its escapes.
-    if text.contains("password=") {
-        return String::new();
-    }
+    // JSON can write `/`, `"` and `\` after a backslash, so the search leaves backslashes out.
+    // shortcut: a password written another way, such as `\u0026`, is not found. A form that is
+    // sent back is caught by its `password=`.
+    let bare = |text: &str| text.replace('\\', "");
     let sessions = session
         .split("; ")
         .filter_map(|cookie| Some(cookie.split_once('=')?.1))
         .filter(|value| value.len() >= SHORTEST_SESSION);
-    for secret in [login.user.expose_secret(), login.password.expose_secret()]
-        .into_iter()
-        .chain(sessions)
+    let searched = bare(&text);
+    // Before the user name is hidden, because a password can hold it.
+    if searched.contains("password=")
+        || std::iter::once(login.password.expose_secret())
+            .chain(sessions)
+            .any(|secret| searched.contains(&bare(secret)))
     {
-        text = text.replace(secret, "[hidden]");
+        return NOT_SHOWN.to_owned();
     }
+    text = text.replace(login.user.expose_secret(), "[hidden]");
     let words: Vec<&str> = text
         .split(|c: char| c.is_whitespace() || c.is_control())
         .filter(|word| !word.is_empty())
@@ -228,8 +236,9 @@ mod tests {
     use crate::{ErrorCode, load, made_up_elements::three_lines, temporary_folder::TempFolder};
 
     const USER: &str = "someone@made-up.example";
-    /// It holds the characters that would split a form that is joined by hand.
-    const PASSWORD: &str = "made&up=pass word";
+    /// It holds the characters that would split a form that is joined by hand, and those that JSON
+    /// writes with a backslash.
+    const PASSWORD: &str = r#"made&up=pass w/o"r\d"#;
 
     const SESSION: &str = "made-up-session";
 
@@ -409,7 +418,8 @@ mod tests {
     }
 
     #[rstest]
-    #[case::not_allowed("401 Unauthorized", "", ErrorCode::LoginRefused)]
+    // The login has just worked, so this is not a refused login.
+    #[case::not_allowed("401 Unauthorized", "", ErrorCode::Status)]
     #[case::too_many_requests("429 Too Many Requests", "", ErrorCode::Status)]
     #[case::a_failure("500 Internal Server Error", "", ErrorCode::Status)]
     #[case::nothing_for_that_day("200 OK", "", ErrorCode::NoRecords)]
@@ -437,23 +447,31 @@ mod tests {
     )]
     #[case::as_one_line("500 Internal Server Error", "a\r\n\t b\u{7}c\n".to_owned(), "a b c".to_owned())]
     #[case::only_the_start("400 Bad Request", "é".repeat(400), "é".repeat(300))]
-    #[case::with_no_login(
+    #[case::with_no_user("400 Bad Request", format!("no {USER}."), "no [hidden].".to_owned())]
+    #[case::not_the_password(
         "400 Bad Request",
-        format!("no {USER} with {PASSWORD}."),
-        "no [hidden] with [hidden].".to_owned()
+        format!("no {PASSWORD}."),
+        NOT_SHOWN.to_owned()
+    )]
+    #[case::not_the_password_as_json(
+        "400 Bad Request",
+        r#"{"password":"made&up=pass w\/o\"r\\d"}"#.to_owned(),
+        NOT_SHOWN.to_owned()
     )]
     #[case::not_the_form_sent_back(
         "400 Bad Request",
         "bad form: identity=someone&password=made%26up".to_owned(),
-        String::new()
+        NOT_SHOWN.to_owned()
     )]
     #[case::nothing("400 Bad Request", String::new(), String::new())]
     #[case::only_so_much_is_read("400 Bad Request", " ".repeat(4096) + "x", String::new())]
-    #[case::with_no_session(
+    #[case::not_the_session(
         "400 Bad Request",
-        format!("session {SESSION} of 1 is old"),
-        "session [hidden] of 1 is old".to_owned()
+        format!("session {SESSION} is old"),
+        NOT_SHOWN.to_owned()
     )]
+    // The other made-up cookie holds `1`, which is too short to be a session.
+    #[case::a_short_cookie_value("400 Bad Request", "1 is old".to_owned(), "1 is old".to_owned())]
     fn keeps_what_space_track_says_about_a_refusal(
         #[case] status: &str,
         #[case] body: String,
@@ -467,6 +485,23 @@ mod tests {
             panic!("{error:?}");
         };
         assert_eq!(reply, kept);
+    }
+
+    #[test]
+    fn hides_a_password_that_holds_the_user_name() {
+        let login = Login::from_variables(|name| {
+            let part = if name.ends_with("USER") {
+                "someone"
+            } else {
+                "someone-and-more"
+            };
+            Some(part.to_owned())
+        })
+        .unwrap();
+
+        let kept = refusal("no someone-and-more".as_bytes(), &login, "");
+
+        assert_eq!(kept, NOT_SHOWN);
     }
 
     #[test]
