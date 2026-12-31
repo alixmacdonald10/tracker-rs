@@ -21,6 +21,8 @@ const WEAKEST_FILLED: f64 = 1.0;
 /// How far apart the places are that are tried beside the expected one. One fit reads this far
 /// to each side.
 const BESIDE_PX: f64 = 10.0;
+/// The part of the expected length that a line beside the expected place can differ by.
+const LENGTH_BESIDE: f64 = 0.2;
 
 /// What the analysis says about one image.
 #[derive(Debug, Clone, PartialEq)]
@@ -181,6 +183,11 @@ fn fit_beside(image: &Image, seed: Seed, reach: f64) -> Option<Streak> {
             let aside = f64::from(step) * BESIDE_PX;
             let middle = [column - sin * aside, row + cos * aside];
             Streak::fit(&image.pixels, image.width, Seed { middle, ..seed })
+        })
+        // The motion says how long the line is, and a star fits as a shorter one.
+        .filter(|streak| {
+            let [run, rise] = [0, 1].map(|axis| streak.end[axis] - streak.start[axis]);
+            (run.hypot(rise) / seed.length - 1.0).abs() <= LENGTH_BESIDE
         })
         .max_by(|a, b| a.strength.total_cmp(&b.strength))
 }
@@ -438,6 +445,7 @@ mod tests {
     #[case::faint_with_its_box(15.0, true, Some((0.5, 1.0)))]
     #[case::faint_with_no_box(15.0, false, None)]
     #[case::clearer_with_no_box(27.0, false, Some((1.0, 2.0)))]
+    #[case::too_faint_even_in_its_box(9.0, true, None)]
     fn a_faint_line_needs_a_box(
         #[case] bright: f64,
         #[case] boxed: bool,
@@ -599,6 +607,43 @@ mod tests {
 
         assert!(is_line(analysis.images[1].streak, place), "{analysis:?}");
         assert_eq!(analysis.streaks(), 3);
+    }
+
+    // The motion says how long the line is, so another length is another thing.
+    #[rstest]
+    #[case::as_long(1.0, true)]
+    #[case::shorter(0.7, false)]
+    #[case::longer(1.3, false)]
+    fn takes_a_line_beside_only_when_it_is_about_as_long(#[case] part: f64, #[case] taken: bool) {
+        let place = beside(MIDDLES[1], 14.0);
+        let line = LINE.map(|side| side * part);
+        let mut images = with_middle(2560, &[]);
+        images[1].1 = sized([2560, HEIGHT], 20, &[place], [0.0, 0.0], line, 120.0);
+
+        let analysis = measure(&images, &boxes());
+
+        assert_eq!(analysis.images[1].streak.is_some(), taken, "{analysis:?}");
+    }
+
+    #[test]
+    fn finds_a_line_beside_that_runs_off_the_image() {
+        let expected = [2550.0, 240.0];
+        let place = beside(expected, 14.0);
+        let image = sized([2560, HEIGHT], 20, &[place], [0.0, 0.0], LINE, 120.0);
+        let seed = Seed {
+            middle: expected,
+            angle_rad: LINE[1].atan2(LINE[0]),
+            length: LINE[0].hypot(LINE[1]),
+        };
+
+        let streak = fit_beside(&image, seed, 20.0).unwrap();
+
+        let start = [place[0] - LINE[0] / 2.0, place[1] - LINE[1] / 2.0];
+        assert!(
+            (streak.start[0] - start[0]).hypot(streak.start[1] - start[1]) < 1.5,
+            "{streak:?}"
+        );
+        assert_eq!(streak.ends(2560, HEIGHT)[1], None, "{streak:?}");
     }
 
     #[test]
