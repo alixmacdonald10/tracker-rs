@@ -5254,6 +5254,11 @@ dependencies = [
 [[package]]
 name = "tracker-orbit"
 version = "0.1.0"
+dependencies = [
+ "proptest",
+ "rstest",
+ "satkit",
+]
 
 [[package]]
 name = "tracker-session"
@@ -5263,6 +5268,7 @@ dependencies = [
  "satkit",
  "thiserror",
  "tracker-image",
+ "tracker-orbit",
 ]
 
 [[package]]

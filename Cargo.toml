@@ -9,10 +9,12 @@ rust-version = "1.101"
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
+proptest = "1"
 rstest = "0.29"
 satkit = { version = "0.26", default-features = false }
 thiserror = "2"
 tracker-image = { path = "crates/tracker-image" }
+tracker-orbit = { path = "crates/tracker-orbit" }
 tracker-session = { path = "crates/tracker-session" }
 
 # With no optimisation, a large image takes seconds to read and to stretch.
