@@ -645,14 +645,23 @@ mod tests {
     // The motion gets the direction a little wrong. Far off the image, that is many pixels, but
     // no pixel there is read by any fit.
     #[rstest]
-    #[case::turned_one_way(0.03)]
-    #[case::turned_the_other(-0.03)]
-    fn only_the_part_on_the_image_must_be_near_the_expected_line(#[case] turn: f64) {
-        let (start, end) = ([220.0, 90.0], [720.0, 90.0]);
-        let mut rough = seed(start, end);
-        // Turned about a place that is on the image.
-        rough.angle_rad = turn;
-        rough.middle = [260.0 + 210.0 * turn.cos(), 90.0 + 210.0 * turn.sin()];
+    #[case::off_the_right([220.0, 90.0], [720.0, 90.0])]
+    #[case::off_the_bottom([250.0, 90.0], [250.0, 590.0])]
+    fn only_the_part_on_the_image_must_be_near_the_expected_line(
+        #[case] start: [f64; 2],
+        #[case] end: [f64; 2],
+        #[values(0.03, -0.03)] turn: f64,
+    ) {
+        let exact = seed(start, end);
+        let mut rough = exact;
+        rough.angle_rad += turn;
+        // Turned about a place that is on the image, 40 pixels along the line.
+        let (was_sin, was_cos) = exact.angle_rad.sin_cos();
+        let (sin, cos) = rough.angle_rad.sin_cos();
+        rough.middle = [
+            start[0] + 40.0 * was_cos + 210.0 * cos,
+            start[1] + 40.0 * was_sin + 210.0 * sin,
+        ];
 
         let streak = Streak::fit(&picture(Some((start, end, 6.0)), &[]), WIDTH, rough).unwrap();
 
