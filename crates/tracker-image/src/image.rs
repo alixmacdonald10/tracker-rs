@@ -15,8 +15,8 @@ use crate::{
     header::{self, FitsHeader},
 };
 
-/// Larger than any camera we expect. It limits the memory that a bad header can claim.
-const MAX_SIDE: usize = 8192;
+/// Large enough for a 61 megapixel camera. It limits the memory that a bad header can claim.
+const MAX_SIDE: usize = 16_384;
 const MAX_EXPOSURE_S: f64 = 86_400.0;
 /// FITS stores an unsigned 16-bit pixel as a signed value, moved down by this offset.
 const UNSIGNED_OFFSET: f64 = 32_768.0;

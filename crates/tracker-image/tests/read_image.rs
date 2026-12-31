@@ -63,6 +63,15 @@ impl Header {
         self
     }
 
+    /// The valid header as a TPV header, with its two straight-line distortion terms.
+    fn tpv() -> Self {
+        Self::valid()
+            .set("CTYPE1", "'RA---TPV'")
+            .set("CTYPE2", "'DEC--TPV'")
+            .set("PV1_1", "1.0")
+            .set("PV2_1", "1.0")
+    }
+
     fn remove(mut self, key: &str) -> Self {
         self.0.retain(|(k, _)| k != key);
         self
@@ -203,7 +212,7 @@ fn prefers_the_obs_site_cards_and_wraps_a_west_longitude() {
 #[case::signed_pixels(Header::valid().remove("BZERO"), ErrorCode::UnsupportedPixels)]
 #[case::scaled_pixels(Header::valid().set("BSCALE", "2.0"), ErrorCode::UnsupportedPixels)]
 #[case::no_columns(Header::valid().set("NAXIS1", "0"), ErrorCode::UnsupportedPixels)]
-#[case::too_wide(Header::valid().set("NAXIS1", "8193"), ErrorCode::UnsupportedPixels)]
+#[case::too_wide(Header::valid().set("NAXIS1", "16385"), ErrorCode::UnsupportedPixels)]
 #[case::absurdly_wide(Header::valid().set("NAXIS1", "999999999999999999"), ErrorCode::UnsupportedPixels)]
 // The header library rejects these two itself.
 #[case::negative_width(Header::valid().set("NAXIS1", "-3"), ErrorCode::NotFits)]
@@ -226,7 +235,7 @@ fn prefers_the_obs_site_cards_and_wraps_a_west_longitude() {
 #[case::mixed_projections(Header::valid().set("CTYPE2", "'DEC--TPV'"), ErrorCode::UnsupportedProjection)]
 #[case::turned_pole(Header::valid().set("LONPOLE", "0.0"), ErrorCode::UnsupportedProjection)]
 #[case::high_order_distortion(
-    Header::valid().set("CTYPE1", "'RA---TPV'").set("CTYPE2", "'DEC--TPV'").set("PV1_11", "0.1"),
+    Header::tpv().set("PV1_11", "0.1"),
     ErrorCode::UnsupportedProjection
 )]
 #[case::no_reference_value(Header::valid().remove("CRVAL1"), ErrorCode::MissingKeyword)]
@@ -252,7 +261,7 @@ fn prefers_the_obs_site_cards_and_wraps_a_west_longitude() {
     ErrorCode::UnsupportedProjection
 )]
 #[case::distortion_term_that_is_text(
-    Header::valid().set("CTYPE1", "'RA---TPV'").set("CTYPE2", "'DEC--TPV'").set("PV1_4", "'abc'"),
+    Header::tpv().set("PV1_4", "'abc'"),
     ErrorCode::UnsupportedProjection
 )]
 #[case::matrix_that_flattens_the_image(
@@ -275,12 +284,21 @@ fn prefers_the_obs_site_cards_and_wraps_a_west_longitude() {
 )]
 #[case::pole_turned_the_other_way(Header::valid().set("LONPOLE", "270.0"), ErrorCode::UnsupportedProjection)]
 #[case::last_distortion_term_with_a_value(
-    Header::valid().set("CTYPE1", "'RA---TPV'").set("CTYPE2", "'DEC--TPV'").set("PV2_39", "0.1"),
+    Header::tpv().set("PV2_39", "0.1"),
     ErrorCode::UnsupportedProjection
 )]
 #[case::no_reference_column(Header::valid().remove("CRPIX1"), ErrorCode::MissingKeyword)]
 #[case::no_reference_row(Header::valid().remove("CRPIX2"), ErrorCode::MissingKeyword)]
 #[case::no_reference_declination(Header::valid().remove("CRVAL2"), ErrorCode::MissingKeyword)]
+// The Python reference takes an absent straight-line term as 0, and not as 1.
+#[case::distortion_without_its_first_straight_line_term(
+    Header::tpv().remove("PV1_1"),
+    ErrorCode::MissingKeyword
+)]
+#[case::distortion_without_its_second_straight_line_term(
+    Header::tpv().remove("PV2_1"),
+    ErrorCode::MissingKeyword
+)]
 fn rejects_a_bad_header(#[case] header: Header, #[case] code: ErrorCode) {
     let result = read(&header);
 
@@ -351,12 +369,12 @@ fn rejects_angles_that_are_not_in_degrees(#[case] key: &str, #[case] value: &str
 #[case::angles_in_degrees(Header::valid().set("CUNIT1", "'deg'").set("CUNIT2", "'deg     '"))]
 // The Python reference ignores SIP cards on a TPV header.
 #[case::sip_on_a_tpv_header(
-    Header::valid().set("CTYPE1", "'RA---TPV'").set("CTYPE2", "'DEC--TPV'").set("A_ORDER", "3").set("B_ORDER", "3")
+    Header::tpv().set("A_ORDER", "3").set("B_ORDER", "3")
 )]
 #[case::quoted_number_with_a_leading_space(Header::valid().set("OBSLAT", "'  10.5'"))]
 #[case::default_pole_written_out(Header::valid().set("LONPOLE", "180.0"))]
 #[case::zero_high_order_terms(
-    Header::valid().set("CTYPE1", "'RA---TPV'").set("CTYPE2", "'DEC--TPV'").set("PV1_11", "0.0").set("PV2_39", "0.0")
+    Header::tpv().set("PV1_11", "0.0").set("PV2_39", "0.0")
 )]
 #[case::image_that_is_not_mirrored(Header::valid().set("CD1_1", "0.001"))]
 fn accepts_a_value_at_its_limit(#[case] header: Header) {
@@ -365,7 +383,7 @@ fn accepts_a_value_at_its_limit(#[case] header: Header) {
 
 #[rstest]
 #[case::narrowest(1)]
-#[case::widest(8192)]
+#[case::widest(16_384)]
 fn accepts_a_side_at_its_limit(#[case] width: usize) {
     let header = Header::valid()
         .set("NAXIS1", width.to_string())
