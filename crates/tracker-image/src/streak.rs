@@ -1,5 +1,7 @@
 //! Measures a streak: fits a blurred line to the pixels near where one is expected.
 
+use std::ops::Range;
+
 use nalgebra::{SMatrix, SVector};
 
 /// Pixels farther than this from the expected line are not fitted.
@@ -27,6 +29,8 @@ const EDGE_PX: f64 = 6.0;
 const PARAMETERS: usize = 7;
 /// The equal parts of a line that must each stand above the sky.
 const PARTS: u8 = 4;
+/// Pixels this near to the line, to each side, show how bright its middle is.
+const MIDDLE_PX: f64 = 1.5;
 
 /// The middle (column and row), angle, length, blur, brightness and sky level of a line.
 type Line = [f64; PARAMETERS];
@@ -86,18 +90,23 @@ impl Streak {
         let [column, row, angle, length, _, _, sky] = line;
         let (sin, cos) = angle.sin_cos();
         let half = [cos * length / 2.0, sin * length / 2.0];
-        // The weakest part, so that a star or two on the way do not make a line. A part that
-        // is off the image has no pixels and does not count.
-        let width = length / f64::from(PARTS);
+        // The weakest part, so that a star or two on the way do not make a line. Its pixels
+        // come from the image, not from those that were fitted: the fit can move the line out
+        // of them, and an empty quarter must count against it. A part that is off the image
+        // has no pixels and does not count.
+        let on_line = middle_of(pixels, width, &line);
+        let part_length = length / f64::from(PARTS);
         let strength = (0..PARTS)
             .filter_map(|part| {
-                let from = -length / 2.0 + f64::from(part) * width;
-                median(window.pixels.iter().filter_map(|&([column, row], value)| {
-                    let [along, across] = from_middle(&line, column, row);
-                    (across.abs() < 1.5 && (from..from + width).contains(&along)).then_some(value)
-                }))
+                let from = -length / 2.0 + f64::from(part) * part_length;
+                let part = from..from + part_length;
+                median(
+                    on_line
+                        .iter()
+                        .filter_map(|&(along, value)| part.contains(&along).then_some(value)),
+                )
             })
-            .map(|value| (value - sky) / window.noise)
+            .map(|value| (value - window.sky - sky) / window.noise)
             .min_by(f64::total_cmp)
             .unwrap_or(0.0);
         Some(Self {
@@ -124,14 +133,12 @@ struct Window {
     pixels: Vec<([f64; 2], f64)>,
     /// The standard deviation of the sky noise.
     noise: f64,
+    /// The sky level that was taken away.
+    sky: f64,
 }
 
 impl Window {
-    #[allow(
-        clippy::cast_possible_truncation, // The places are limited to the image.
-        clippy::cast_sign_loss,
-        clippy::cast_precision_loss // An image side is small.
-    )]
+    #[allow(clippy::cast_precision_loss)] // An image side is small.
     fn around(pixels: &[u16], width: usize, seed: Seed) -> Option<Self> {
         let Seed {
             middle: [column, row],
@@ -144,14 +151,9 @@ impl Window {
         }
         let height = pixels.len() / width;
         let (sin, cos) = angle_rad.sin_cos();
-        let range = |middle: f64, part: f64, side: usize| {
-            let half = part.abs() * length / 2.0 + MARGIN_PX;
-            let first = (middle - half).max(0.0) as usize;
-            let last = (middle + half + 1.0).clamp(0.0, side as f64) as usize;
-            first.min(last)..last
-        };
-        let columns = range(column, cos, width);
-        let near: Vec<([f64; 2], f64)> = range(row, sin, height)
+        let half = |part: f64| part.abs() * length / 2.0 + MARGIN_PX;
+        let columns = span(column, half(cos), width);
+        let near: Vec<([f64; 2], f64)> = span(row, half(sin), height)
             .flat_map(|y| columns.clone().map(move |x| (x, y)))
             .map(|(x, y)| ([x as f64, y as f64], f64::from(pixels[y * width + x])))
             .collect();
@@ -166,7 +168,7 @@ impl Window {
             .filter(|&([x, y], _)| from_middle(&guess, x, y)[1].abs() < HALF_BAND_PX)
             .map(|(at, value)| (at, value - sky))
             .collect();
-        (pixels.len() > PARAMETERS).then_some(Self { pixels, noise })
+        (pixels.len() > PARAMETERS).then_some(Self { pixels, noise, sky })
     }
 
     /// The line within `bounds` that is nearest to the pixels. It uses Levenberg-Marquardt
@@ -305,6 +307,34 @@ impl Model {
             0.5 * (libm::erf((along + length / 2.0) / k) - libm::erf((along - length / 2.0) / k));
         sky + brightness * part * (-across * across / (2.0 * blur * blur)).exp()
     }
+}
+
+/// The pixels from `half` before `middle` to `half` after it, of the `side` that the image has.
+#[allow(
+    clippy::cast_possible_truncation, // The places are limited to the image.
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss // An image side is small.
+)]
+fn span(middle: f64, half: f64, side: usize) -> Range<usize> {
+    let first = (middle - half).max(0.0) as usize;
+    let last = (middle + half + 1.0).clamp(0.0, side as f64) as usize;
+    first.min(last)..last
+}
+
+/// For each pixel of the image on the middle of `line`: how far along it is, and its value.
+#[allow(clippy::cast_precision_loss)] // An image side is small.
+fn middle_of(pixels: &[u16], width: usize, line: &Line) -> Vec<(f64, f64)> {
+    let [column, row, angle, length, ..] = *line;
+    let (sin, cos) = angle.sin_cos();
+    let half = |part: f64| part.abs() * length / 2.0 + MIDDLE_PX;
+    let columns = span(column, half(cos), width);
+    span(row, half(sin), pixels.len() / width)
+        .flat_map(|y| columns.clone().map(move |x| (x, y)))
+        .filter_map(|(x, y)| {
+            let [along, across] = from_middle(line, x as f64, y as f64);
+            (across.abs() < MIDDLE_PX).then(|| (along, f64::from(pixels[y * width + x])))
+        })
+        .collect()
 }
 
 /// How far the pixel at `x`, `y` is from the middle of `line`, along it and across it.
@@ -560,6 +590,39 @@ mod tests {
         };
 
         assert_eq!(Streak::fit(&picture(None, &[]), WIDTH, seed), None);
+    }
+
+    // The fit can move farther than the pixels that it fits reach, and then only a part of
+    // the line has any. A star there must not speak for the whole line.
+    #[rstest]
+    #[case::long(120.0, [145.0, 98.0])]
+    #[case::a_pixel_farther(120.0, [145.0, 99.0])]
+    #[case::middling(80.0, [90.0, 98.0])]
+    #[case::short(40.0, [90.0, 103.0])]
+    fn a_star_at_the_side_is_no_streak(#[case] length: f64, #[case] star: [f64; 2]) {
+        let (start, end) = ([80.0, 90.0], [80.0 + length, 90.0]);
+        let pixels = picture(None, &[star]);
+
+        let streak = Streak::fit(&pixels, WIDTH, seed(start, end)).unwrap();
+
+        assert!(streak.strength < 0.5, "{streak:?}");
+    }
+
+    #[test]
+    fn the_strength_is_over_the_sky_beside_the_line() {
+        // The sky farther from the line is brighter, and it is most of what the first sky
+        // level comes from.
+        let (start, end) = ([80.0, 90.0], [200.0, 90.0]);
+        let mut pixels = picture(Some((start, end, 6.0)), &[]);
+        for (index, pixel) in pixels.iter_mut().enumerate() {
+            if (index / WIDTH).abs_diff(90) > 10 {
+                *pixel += 30;
+            }
+        }
+
+        let streak = Streak::fit(&pixels, WIDTH, seed(start, end)).unwrap();
+
+        assert!((1.5..2.5).contains(&streak.strength), "{streak:?}");
     }
 
     #[rstest]

@@ -121,7 +121,7 @@ All names and numbers are made up.
    stands above the sky. The two ends are the start and end of the exposure. Drop an end that is
    off the detector. A box is only as exact as the picture that the model reads, so on a large
    image, when nothing is at the expected place of a boxed streak, look beside it as far as the
-   box can be off.
+   box can be off, and take only a line of about the expected length there.
 
 ### Match the catalogue
 
