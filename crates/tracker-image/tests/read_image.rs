@@ -1,15 +1,11 @@
 //! Every header and pixel in this file is made up.
 
-mod common;
-
 use std::{io::Cursor, path::Path};
 
 use proptest::prelude::*;
 use rstest::rstest;
 use satkit::Instant;
 use tracker_image::{ErrorCode, Image, ImageError, SkyPosition};
-
-use common::separation_deg;
 
 const BLOCK: usize = 2880;
 
@@ -516,7 +512,7 @@ fn maps_a_pixel_to_the_sky_as_astropy_does(
         dec_deg: expected.1,
     };
     assert!(
-        separation_deg(sky, expected) < 1e-9,
+        sky.separation_deg(expected) < 1e-9,
         "{sky:?} is not {expected:?}"
     );
 }
@@ -544,7 +540,7 @@ proptest! {
 
         let centre = SkyPosition { ra_deg: ra, dec_deg: dec };
         let expected = (scale * x.hypot(y)).to_radians().atan().to_degrees();
-        prop_assert!((separation_deg(sky, centre) - expected).abs() < 1e-6);
+        prop_assert!((sky.separation_deg(centre) - expected).abs() < 1e-6);
         prop_assert!((0.0..360.0).contains(&sky.ra_deg));
         prop_assert!((-90.0..=90.0).contains(&sky.dec_deg));
     }

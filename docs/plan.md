@@ -28,8 +28,13 @@ The app says which one is missing where it can tell. The README lists all four.
 
 ## What you do in the app
 
-1. Open a folder. The app groups images from the same site, pointing the same way, taken
-   seconds apart.
+1. Open a folder. The app reads it and its subfolders, and groups images from the same site,
+   pointing the same way, taken seconds apart. It does not follow a linked folder, and lists it
+   as not read. Images are in one group when:
+   - the sites are within 0.01 degrees of latitude and longitude,
+   - the image centres are no more than half the field of view apart, and
+   - the pause from the end of one exposure to the start of the next is at most 60 seconds, and
+   - the next image starts later than the one before it, so a copy of a file does not join it.
 2. Pick a group and press Analyse. It needs at least 3 images. A bigger group uses 3 and says so.
 3. See the streaks, the candidates and the globe. Each image shows the model's box and
    confidence, which you can hide.
@@ -38,6 +43,7 @@ The app says which one is missing where it can tell. The README lists all four.
 When something goes wrong, the app says what:
 
 - **Fewer than 3 images:** Analyse is greyed out.
+- **A file that cannot be read:** list it with the reason, and show the rest.
 - **Model file missing:** images still show, but there is no analysis.
 - **One detection missed:** use the motion of the other two to find where it should be, and fit
   a line there. Mark it "filled in, not detected". If nothing is there, carry on with 2 and say so.
@@ -187,8 +193,7 @@ boxes as the original. It is kept outside this repository.
 - A script writes the answers from the Python prototype into the local data folder.
 - Orbit maths tests use made-up positions, because only those have an exact answer.
 - Checks: `cargo fmt`, `cargo clippy`, `cargo audit`, `cargo test`.
-- CI runs on Linux, because GitHub had no free macOS runner. It goes back to macOS when the app
-  has a window.
+- CI runs on macOS, because the window is built and checked only there.
 
 ## Build order
 

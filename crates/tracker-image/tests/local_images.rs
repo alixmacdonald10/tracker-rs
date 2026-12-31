@@ -3,8 +3,6 @@
 //! The images are not in the repository, so this test is ignored by default.
 //! A failure names the check and the image number, never a value from an image.
 
-mod common;
-
 use std::{
     collections::BTreeMap,
     env, fs,
@@ -15,8 +13,6 @@ use std::{
 
 use serde::Deserialize;
 use tracker_image::{Image, SkyPosition};
-
-use common::separation_deg;
 
 const SKY_TOLERANCE_ARCSEC: f64 = 0.001;
 const TIME_TOLERANCE_S: f64 = 2e-6;
@@ -107,7 +103,7 @@ fn sky_difference_arcsec(image: &Image, want: &Expected) -> f64 {
         .iter()
         .map(|&[x, y, ra_deg, dec_deg]| {
             let expected = SkyPosition { ra_deg, dec_deg };
-            separation_deg(image.wcs.pixel_to_sky(x, y), expected) * 3600.0
+            image.wcs.pixel_to_sky(x, y).separation_deg(expected) * 3600.0
         })
         .map(|arcsec| {
             if arcsec.is_nan() {

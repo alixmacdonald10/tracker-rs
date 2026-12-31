@@ -6,5 +6,15 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[dependencies]
+gpui = "=0.3.0"
+# Without `font-kit` the window has no text. `runtime_shaders` needs no full Xcode.
+gpui_platform = { version = "=0.3.0", features = ["font-kit", "runtime_shaders"] }
+image = { version = "0.25", default-features = false }
+tracker-session.workspace = true
+
+[dev-dependencies]
+rstest.workspace = true
+
 [lints]
 workspace = true

@@ -6,5 +6,13 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[dependencies]
+satkit.workspace = true
+thiserror.workspace = true
+tracker-image.workspace = true
+
+[dev-dependencies]
+rstest.workspace = true
+
 [lints]
 workspace = true

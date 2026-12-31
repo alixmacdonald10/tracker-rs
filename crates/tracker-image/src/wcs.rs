@@ -24,6 +24,19 @@ pub struct SkyPosition {
     pub dec_deg: f64,
 }
 
+impl SkyPosition {
+    /// The angle between the two positions, in degrees.
+    #[must_use]
+    pub fn separation_deg(self, other: Self) -> f64 {
+        let (dec_a, dec_b) = (self.dec_deg.to_radians(), other.dec_deg.to_radians());
+        let half_ra = ((self.ra_deg - other.ra_deg).to_radians() / 2.0).sin();
+        let half_dec = ((dec_a - dec_b) / 2.0).sin();
+        let haversine = half_dec * half_dec + dec_a.cos() * dec_b.cos() * half_ra * half_ra;
+        // Rounding can take opposite directions just past 1.
+        (2.0 * haversine.sqrt().min(1.0).asin()).to_degrees()
+    }
+}
+
 /// The pixel to sky mapping of one image.
 // shortcut: the private `TR` distortion cards of some TAN images are ignored, as astropy does.
 // Check against catalogue stars if positions on those images are too rough.
@@ -188,4 +201,25 @@ fn distortion(header: &FitsHeader, axis: u8) -> Result<[f64; TERMS], ImageError>
         }
     }
     Ok(terms)
+}
+
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
+
+    use super::*;
+
+    #[rstest]
+    #[case::same_place((10.0, 20.0), (10.0, 20.0), 0.0)]
+    #[case::along_the_equator((0.0, 0.0), (90.0, 0.0), 90.0)]
+    #[case::across_zero_right_ascension((359.5, 0.0), (0.5, 0.0), 1.0)]
+    #[case::over_the_pole((0.0, 89.0), (180.0, 89.0), 2.0)]
+    #[case::right_ascension_is_narrower_near_the_pole((0.0, 60.0), (0.02, 60.0), 0.01)]
+    #[case::opposite_directions((0.0, 0.0), (180.0, 0.0), 180.0)]
+    #[case::opposite_directions_off_the_equator((12.0, 37.0), (192.0, -37.0), 180.0)]
+    fn separation(#[case] a: (f64, f64), #[case] b: (f64, f64), #[case] degrees: f64) {
+        let at = |(ra_deg, dec_deg)| SkyPosition { ra_deg, dec_deg };
+        // Rounding in the haversine is largest for opposite directions.
+        assert!((at(a).separation_deg(at(b)) - degrees).abs() < 1e-5);
+    }
 }
