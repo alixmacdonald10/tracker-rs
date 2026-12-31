@@ -15,5 +15,9 @@ thiserror = "2"
 tracker-image = { path = "crates/tracker-image" }
 tracker-session = { path = "crates/tracker-session" }
 
+# With no optimisation, a large image takes seconds to read and to stretch.
+[profile.dev]
+opt-level = 2
+
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
