@@ -36,9 +36,13 @@ The app says which one is missing where it can tell. The README lists all four.
    - the pause from the end of one exposure to the start of the next is at most 60 seconds. It can
      be 1 second below zero, because header times are rounded, and
    - the next image starts later than the one before it, so a copy of a file does not join it.
-2. Pick a group and press Analyse. It needs at least 3 images. A bigger group uses 3 and says so.
+2. Pick a group and press Analyse. It needs at least 3 images. A bigger group uses the first,
+   the middle and the last, because a long time span says more about the orbit, and says so.
+   One analysis runs at a time. You can look at other groups while it runs. Another folder drops
+   the results.
 3. See the streaks, the candidates and the globe. Each image shows the model's box and
-   confidence, which you can hide.
+   confidence, and the measured streak. You can hide either. A box that does not move with the
+   object is not shown.
 4. Move the time slider.
 
 When something goes wrong, the app says what:
@@ -47,8 +51,10 @@ When something goes wrong, the app says what:
 - **A file that cannot be read:** list it with the reason, and show the rest.
 - **Model file missing:** images still show, but there is no analysis.
 - **One detection missed:** use the motion of the other two to find where it should be, and fit
-  a line there. Mark it "filled in, not detected". If nothing is there, carry on with 2 and say so.
-- **Fewer than 2 detections:** "no streak found".
+  a line there. Mark it "filled in, not detected". With no box, the line must also be where the
+  motion says, because stars in a row can look like one. If nothing is there, carry on with 2
+  and say so.
+- **Fewer than 2 detections, or fewer than 2 streaks:** "no streak found".
 - **Several candidates:** list them all.
 - **No match:** "unknown object", with our orbit only.
 - **No catalogue for that date:** offer to download it.
@@ -102,13 +108,18 @@ All names and numbers are made up.
    - Background is the mean after sigma clipping (2 sigma, 5 passes). Subtract it and set
      anything below zero to zero.
    - Scale from 0 to 1, apply an asinh stretch (0.0025) and convert to 8-bit.
-   - Copy into three channels, shrink the whole image to 640 by 640 and divide by 255.
+   - Fit the whole image into 640 by 640 and keep its shape, with grey around it, as in the
+     training of the model. Resize as `cv2.INTER_LINEAR` does.
+   - Copy into three channels and divide by 255.
 2. Run the model once on the whole image. Keep detections with a confidence of 0.3 or more.
    Do not cut the image into squares.
-3. Measure each streak by fitting a blurred line. A box does not say which diagonal the streak
-   follows, so try both. The two ends are the start and end of the exposure. Drop an end that is
+3. Keep the detections that move steadily across the group: at most one in each image, on a
+   straight path on the sky, and each about the size of the streak that this motion draws.
+4. Measure each streak by fitting a blurred line. Take its direction and length from the motion,
+   not from the box: a box does not say which diagonal the streak follows, and trying both picks
+   the wrong one too often when stars are on the way. A line is there only if each quarter of it
+   stands above the sky. The two ends are the start and end of the exposure. Drop an end that is
    off the detector.
-4. Keep the detections that move steadily across the group. Those are the streaks.
 
 ### Match the catalogue
 
@@ -153,12 +164,15 @@ All names and numbers are made up.
 
 ## Settings
 
-A settings file with defaults, and no settings screen:
+A settings file with defaults, and no settings screen. It is `tracker.toml` in the folder that
+the app runs from, and it is optional:
 
 - detection confidence (0.3)
 - match limits (5 arcminutes, 5%)
 - eccentricity that triggers the warning (0.01)
-- where the model file is
+- where the model file is (`../tracker-data/model/thesis-streak.onnx`)
+
+The app has the confidence and the model file now. The others come with their steps.
 
 ## Crates
 
@@ -183,10 +197,15 @@ These built together on macOS, and their numbers matched a Python reference:
   It panics on some damaged headers, so the reader catches that panic.
 - `satkit` `0.26` with no default features, for orbit prediction and coordinate frames
 
-Also in use: `thiserror`, and for tests `rstest`, `proptest`, `serde` and `serde_json`.
+- `tract-onnx` `0.23`, with no default features, runs the model. It is pure Rust and needs no
+  library of its own at run time. It replaces the earlier idea of `ort`, which is still a release
+  candidate and by default downloads a built library when you compile.
+- `nalgebra` for the steps of the line fit, and `libm` for `erf`
+- `toml` and `serde` for the settings file
 
-Not yet tried: `ort` (ONNX Runtime; version 2.0 is still a release candidate), `nalgebra`,
-`ureq`, `secrecy`, `tracing`.
+Also in use: `thiserror`, and for tests `rstest`, `proptest` and `serde_json`.
+
+Not yet tried: `ureq`, `secrecy`, `tracing`.
 
 Write these ourselves:
 
@@ -203,7 +222,8 @@ boxes as the original. It is kept outside this repository.
 
 - Tests that need images are marked `ignore` and read `TRACKER_IMAGES`. They fail if they find
   no groups.
-- A script writes the answers from the Python prototype into the local data folder.
+- A script writes the answers from the Python prototype into the local data folder. A streak
+  matches when each end that is on the image is within 10 pixels of the answer.
 - Orbit maths tests use made-up positions, because only those have an exact answer.
 - Checks: `cargo fmt`, `cargo clippy`, `cargo audit`, `cargo test`.
 - CI runs on macOS, because the window is built and checked only there.
@@ -230,6 +250,8 @@ training images allow you to publish.
 
 ## Later
 
+- Read the settings from a file in a standard directory (on macOS
+  `~/Library/Application Support/tracker/`), not from the folder that the app runs from.
 - A 4th and later images (needs real groups with more than 3).
 - An uncertainty cloud.
 - Several objects in one image.
@@ -248,6 +270,9 @@ training images allow you to publish.
 
 - The circle assumption gives wrong answers for stretched orbits, and the fit can still look good.
 - The method is only checked on high orbits.
+- A streak that fades out for a quarter of its length, as a tumbling object can, is not
+  measured.
+- Only the 20 best boxes of each image are tried for the motion.
 - A FITS header has no size limit. A very large damaged header is read in full and then rejected.
 - The reader knows only the two styles of site keywords that the current images use. Other
   telescope software can name them in another way.

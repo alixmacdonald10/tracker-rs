@@ -35,6 +35,38 @@ impl SkyPosition {
         // Rounding can take opposite directions just past 1.
         (2.0 * haversine.sqrt().min(1.0).asin()).to_degrees()
     }
+
+    /// The place of `self` on the plane that touches the sky at `origin`: degrees east and
+    /// north. `None` when `self` is 90 degrees or more from `origin`.
+    #[must_use]
+    pub fn offset_from(self, origin: Self) -> Option<[f64; 2]> {
+        let (dec, dec0) = (self.dec_deg.to_radians(), origin.dec_deg.to_radians());
+        let ra = (self.ra_deg - origin.ra_deg).to_radians();
+        let toward = dec0.sin() * dec.sin() + dec0.cos() * dec.cos() * ra.cos();
+        // Rounding leaves a right angle a little above zero.
+        (toward > 1e-6).then(|| {
+            let east = dec.cos() * ra.sin() / toward;
+            let north = (dec0.cos() * dec.sin() - dec0.sin() * dec.cos() * ra.cos()) / toward;
+            [east.to_degrees(), north.to_degrees()]
+        })
+    }
+
+    /// The position that is `offset`, in degrees east and north, from `self` on the plane that
+    /// touches the sky at `self`.
+    #[must_use]
+    pub fn at_offset(self, offset: [f64; 2]) -> Self {
+        let (sin_ra, cos_ra) = self.ra_deg.to_radians().sin_cos();
+        let (sin_dec, cos_dec) = self.dec_deg.to_radians().sin_cos();
+        let [east, north] = offset.map(f64::to_radians);
+        // The direction of `self`, moved along the two directions of the plane.
+        let x = cos_dec * cos_ra - east * sin_ra - north * sin_dec * cos_ra;
+        let y = cos_dec * sin_ra + east * cos_ra - north * sin_dec * sin_ra;
+        let z = sin_dec + north * cos_dec;
+        Self {
+            ra_deg: y.atan2(x).to_degrees().rem_euclid(360.0) % 360.0,
+            dec_deg: z.atan2(x.hypot(y)).to_degrees(),
+        }
+    }
 }
 
 /// The pixel to sky mapping of one image.
@@ -121,6 +153,43 @@ impl Wcs {
             ra_deg: ra.to_degrees().rem_euclid(360.0) % 360.0,
             dec_deg: dec.to_degrees(),
         }
+    }
+
+    /// The pixel that maps to `sky`, or `None` when the search finds none.
+    #[must_use]
+    pub fn sky_to_pixel(&self, sky: SkyPosition) -> Option<[f64; 2]> {
+        let mut pixel = self
+            .reference_pixel
+            .map(|counted_from_1| counted_from_1 - 1.0);
+        // Newton's method. The mapping is close to straight, so a few steps are enough.
+        for _ in 0..20 {
+            let miss = self.pixel_to_sky(pixel[0], pixel[1]).offset_from(sky)?;
+            let [[a, b], [c, d]] = self.scale_at(pixel, sky)?;
+            let determinant = a * d - b * c;
+            let step = [
+                (d * miss[0] - b * miss[1]) / determinant,
+                (a * miss[1] - c * miss[0]) / determinant,
+            ];
+            pixel = [pixel[0] - step[0], pixel[1] - step[1]];
+            if step[0].hypot(step[1]) < 1e-6 {
+                return Some(pixel);
+            }
+        }
+        None
+    }
+
+    /// How far the sky position moves for one pixel at `pixel`, on the plane that touches the
+    /// sky at `origin`. The rows are east and north in degrees. The columns are one pixel to
+    /// the right and one row on.
+    #[must_use]
+    pub fn scale_at(&self, pixel: [f64; 2], origin: SkyPosition) -> Option<[[f64; 2]; 2]> {
+        let [x, y] = pixel;
+        let at = |x, y| self.pixel_to_sky(x, y).offset_from(origin);
+        let (here, right, on) = (at(x, y)?, at(x + 1.0, y)?, at(x, y + 1.0)?);
+        Some([
+            [right[0] - here[0], on[0] - here[0]],
+            [right[1] - here[1], on[1] - here[1]],
+        ])
     }
 }
 
@@ -221,5 +290,104 @@ mod tests {
         let at = |(ra_deg, dec_deg)| SkyPosition { ra_deg, dec_deg };
         // Rounding in the haversine is largest for opposite directions.
         assert!((at(a).separation_deg(at(b)) - degrees).abs() < 1e-5);
+    }
+
+    #[rstest]
+    #[case::same_place((10.0, 20.0), (10.0, 20.0), [0.0, 0.0])]
+    #[case::north((10.0, 20.01), (10.0, 20.0), [0.0, 0.01])]
+    #[case::south((10.0, 19.99), (10.0, 20.0), [0.0, -0.01])]
+    #[case::east_across_zero((0.004, 0.0), (359.996, 0.0), [0.008, 0.0])]
+    #[case::east_is_narrower_near_the_pole((10.02, 60.0), (10.0, 60.0), [0.01, 0.0])]
+    fn offsets_on_the_tangent_plane(
+        #[case] at: (f64, f64),
+        #[case] origin: (f64, f64),
+        #[case] east_north: [f64; 2],
+    ) {
+        let sky = |(ra_deg, dec_deg)| SkyPosition { ra_deg, dec_deg };
+        let offset = sky(at).offset_from(sky(origin)).unwrap();
+        for axis in 0..2 {
+            assert!((offset[axis] - east_north[axis]).abs() < 1e-5, "{offset:?}");
+        }
+    }
+
+    #[rstest]
+    #[case::in_the_middle((150.0, 2.0), [0.0, 0.0])]
+    #[case::north_and_east((150.0, 2.0), [0.4, 0.3])]
+    #[case::across_zero_right_ascension((359.9, -30.0), [0.5, -0.2])]
+    #[case::near_the_pole((10.0, 89.0), [-0.8, 0.9])]
+    fn a_place_on_the_plane_is_a_sky_position(
+        #[case] origin: (f64, f64),
+        #[case] offset: [f64; 2],
+    ) {
+        let origin = SkyPosition {
+            ra_deg: origin.0,
+            dec_deg: origin.1,
+        };
+
+        let sky = origin.at_offset(offset);
+
+        assert!((0.0..360.0).contains(&sky.ra_deg), "{sky:?}");
+        let back = sky.offset_from(origin).unwrap();
+        for axis in 0..2 {
+            assert!((back[axis] - offset[axis]).abs() < 1e-9, "{sky:?} {back:?}");
+        }
+    }
+
+    #[rstest]
+    #[case::a_right_angle((100.0, 0.0))]
+    #[case::the_far_side((190.0, 0.0))]
+    fn there_is_no_offset_to_the_other_half_of_the_sky(#[case] (ra_deg, dec_deg): (f64, f64)) {
+        let origin = SkyPosition {
+            ra_deg: 10.0,
+            dec_deg: 0.0,
+        };
+        assert!(
+            SkyPosition { ra_deg, dec_deg }
+                .offset_from(origin)
+                .is_none()
+        );
+    }
+
+    /// A turned and mirrored mapping, as a telescope gives, with made-up numbers.
+    fn mapping(ra_deg: f64, dec_deg: f64) -> Wcs {
+        let mut distortion = [NO_DISTORTION; 2];
+        // A second-order term, so that the mapping is not a plain tangent plane.
+        distortion[0][4] = 0.01;
+        distortion[1][6] = -0.008;
+        Wcs {
+            reference_pixel: [500.0, 400.0],
+            matrix: [[-0.0009, 0.0003], [0.0004, 0.0011]],
+            reference_sky_rad: [ra_deg.to_radians(), f64::to_radians(dec_deg)],
+            distortion,
+        }
+    }
+
+    #[rstest]
+    #[case::in_the_middle(150.0, 2.0, [499.0, 399.0])]
+    #[case::in_a_corner(150.0, 2.0, [0.0, 0.0])]
+    #[case::across_zero_right_ascension(0.01, 2.0, [999.0, 20.0])]
+    #[case::near_the_pole(20.0, 88.0, [950.0, 790.0])]
+    #[case::outside_the_image(150.0, -40.0, [-120.0, 900.0])]
+    fn finds_the_pixel_of_a_sky_position(
+        #[case] ra_deg: f64,
+        #[case] dec_deg: f64,
+        #[case] pixel: [f64; 2],
+    ) {
+        let wcs = mapping(ra_deg, dec_deg);
+        let found = wcs
+            .sky_to_pixel(wcs.pixel_to_sky(pixel[0], pixel[1]))
+            .unwrap();
+        for axis in 0..2 {
+            assert!((found[axis] - pixel[axis]).abs() < 1e-4, "{found:?}");
+        }
+    }
+
+    #[test]
+    fn no_pixel_maps_to_the_other_side_of_the_sky() {
+        let behind = SkyPosition {
+            ra_deg: 330.0,
+            dec_deg: -2.0,
+        };
+        assert!(mapping(150.0, 2.0).sky_to_pixel(behind).is_none());
     }
 }
