@@ -12,7 +12,7 @@ use std::{
 
 use satkit::{Instant, TLE, sgp4::sgp4};
 use tracker_orbit::{site_km, teme_to_j2000};
-use tracker_session::{Analysis, OrbitFit, Settings, analyse, fit_orbits, open_folder};
+use tracker_session::{Analysis, Model, OrbitFit, Settings, analyse, fit_orbits, open_folder};
 
 const WITHIN_KM: f64 = 100.0;
 
@@ -24,13 +24,14 @@ fn every_local_group_has_an_orbit_near_the_one_of_its_header() {
         ..Settings::default()
     };
     let folder = open_folder(&path_in("TRACKER_IMAGES")).expect("a readable image folder");
+    let model = Model::default();
     assert!(!folder.groups.is_empty(), "the image folder has no groups");
 
     let mut failures = Vec::new();
     let (mut compared, mut worst_km) = (0, 0.0_f64);
     for (number, group) in folder.groups.iter().enumerate() {
         let mut fail = |what: &str| failures.push(format!("group {number}: {what}"));
-        let analysis = match analyse(group, &settings) {
+        let analysis = match analyse(group, &settings, &model) {
             Ok(analysis) => analysis,
             Err(error) => {
                 fail(&format!("analysis code {}", error.code()));

@@ -13,7 +13,7 @@ use std::{
     time::Instant,
 };
 
-use tracker_session::{Measured, Settings, analyse, open_folder};
+use tracker_session::{Measured, Model, Settings, analyse, open_folder};
 
 /// How far a streak end can be from the answer of the prototype.
 const END_TOLERANCE_PX: f64 = 10.0;
@@ -37,13 +37,14 @@ fn every_local_group_gives_the_three_streaks_of_the_prototype() {
         serde_json::from_reader(BufReader::new(answers)).expect("a readable reference file");
 
     let folder = open_folder(&images).expect("a readable image folder");
+    let model = Model::default();
     assert!(!folder.groups.is_empty(), "the image folder has no groups");
 
     let mut failures = Vec::new();
     let (mut compared, mut largest_px, mut slowest_s) = (0, 0.0_f64, 0.0_f64);
     for (group_number, group) in folder.groups.iter().enumerate() {
         let started = Instant::now();
-        let analysis = match analyse(group, &settings) {
+        let analysis = match analyse(group, &settings, &model) {
             Ok(analysis) => analysis,
             Err(error) => {
                 failures.push(format!("group {group_number}: code {}", error.code()));

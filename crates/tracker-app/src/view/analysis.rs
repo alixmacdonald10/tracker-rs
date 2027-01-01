@@ -1,10 +1,11 @@
 //! The Analyse button, what it says, the two switches and the marks on the picture.
 
-use std::{error::Error, path::Path};
+use std::{error::Error, path::Path, sync::Arc};
 
 use gpui::{Context, Div, Task, div, prelude::*, rgb};
 use tracker_session::{
-    Analysis, Measured, OrbitFit, Settings, analyse, fit_orbits, identify, images_used, place,
+    Analysis, Measured, Model, OrbitFit, Settings, analyse, fit_orbits, identify, images_used,
+    place,
 };
 
 use super::{
@@ -45,9 +46,11 @@ impl Tracker {
             return;
         }
         let group = self.shown.group;
+        let model = Arc::clone(&self.model);
         let made = cx.background_executor().spawn(async move {
             let settings = load_settings()?;
-            let analysis = analyse(&images, &settings).map_err(|cause| full_text(&cause))?;
+            let analysis =
+                analyse(&images, &settings, &model).map_err(|cause| full_text(&cause))?;
             let found = identify(&analysis, &settings);
             let orbits = fit_orbits(&analysis);
             Ok::<_, String>((analysis, found, orbits))
@@ -269,6 +272,18 @@ fn summary(analysis: &Analysis, count: usize) -> Vec<String> {
         lines.push(format!("Used images {} of {count}.", used.join(", ")));
     }
     lines
+}
+
+/// Loads the model in the background at start-up, so that the first analysis does not wait.
+pub(super) fn load_model_early(model: Arc<Model>, cx: &mut Context<Tracker>) {
+    cx.background_executor()
+        .spawn(async move {
+            if let Ok(settings) = load_settings() {
+                // The first analysis loads again and says why it cannot.
+                let _ = model.load(&settings.model);
+            }
+        })
+        .detach();
 }
 
 /// The settings of the settings file, or the defaults.

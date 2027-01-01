@@ -63,10 +63,13 @@ sequenceDiagram
     participant W as Window
     participant B as Background task
     participant D as Disk
+    W->>B: Start the app
+    B->>D: Read tracker.toml and load the model
     You->>W: Press Analyse
     W->>B: Start
-    B->>D: Read tracker.toml, the model and 3 images
-    Note over B: Find boxes, pick the moving ones, fit lines
+    B->>D: Read tracker.toml and 3 images
+    Note over B: Find boxes in the 3 images at the same time
+    Note over B: Pick the moving boxes, fit lines
     B->>D: Read the catalogue file of that day
     Note over B: Compare with the catalogue, fit an orbit
     B-->>W: Result
@@ -156,6 +159,10 @@ model returns boxes, each with a confidence. By default the app keeps those at 0
 covers much the same area as a better one.
 
 The model can miss a streak, and it can report boxes that are not one.
+
+The app loads the model when it starts and keeps it in memory. It loads it again only when
+`tracker.toml` names another file or the file changes. It reads the three images with the model at
+the same time, which takes more memory than one after another, and much less time.
 
 ### Keep the boxes that move steadily
 
