@@ -48,7 +48,7 @@ impl Model {
 
 #[cfg(test)]
 mod tests {
-    use std::{fs::File, time::Duration};
+    use std::{fs::File, sync::Barrier, thread, time::Duration};
 
     use rstest::rstest;
 
@@ -76,6 +76,26 @@ mod tests {
 
         let first = model.load(&path).unwrap();
         let second = model.load(&path).unwrap();
+
+        assert!(Arc::ptr_eq(&first, &second));
+    }
+
+    // The start-up load can still run when Analyse is pressed.
+    #[test]
+    fn two_loads_at_once_load_once() {
+        let folder = TempFolder::new();
+        let path = file(&folder, "a.onnx");
+        let model = Model::default();
+        let start = Barrier::new(2);
+        let load = || {
+            start.wait();
+            model.load(&path).unwrap()
+        };
+
+        let (first, second) = thread::scope(|scope| {
+            let other = scope.spawn(load);
+            (load(), other.join().unwrap())
+        });
 
         assert!(Arc::ptr_eq(&first, &second));
     }
