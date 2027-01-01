@@ -1,7 +1,7 @@
 # tracker-rs
 
 A desktop app that finds satellites in telescope images, names them from a catalogue and works
-out their orbits. It shows a streak detector at work: a YOLOv7 model from the author's thesis.
+out their orbits. It shows a streak detector at work, a YOLOv7 model.
 
 ![The window: an image with its measured streak, the matching catalogue object, and two orbits on a globe](docs/screenshots/match.png)
 
