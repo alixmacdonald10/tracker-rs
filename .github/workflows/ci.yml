@@ -35,10 +35,14 @@ jobs:
           persist-credentials: false
       # The repository is public. This finds a file only after the push, so it does not
       # prevent a leak (docs/adr/0001).
-      - name: No telescope image, model or catalogue file
+      - name: No telescope image, model or catalogue file in the history
         run: |
-          files=$(git ls-files -z | tr '\0' '\n')
-          if grep -iE '\.(fit|fits|fts|onnx|pt|tle|part)$' <<< "$files"; then exit 1; fi
+          # A failure of git must fail the step.
+          set -o pipefail
+          # Each name in each commit of each branch, because a deleted file stays public. `-m`
+          # adds what a merge commit changes.
+          files=$(git log --all -m -z --name-only --pretty=format: | tr '\0' '\n')
+          if grep -iE '\.(fit|fits|fts|onnx|pt|tle|part)(\.(gz|bz2|xz|zip|fz))?$' <<< "$files"; then exit 1; fi
           # The made-up screenshots are the only pictures.
           if grep -iE '\.(png|jpe?g|gif|bmp|tiff?|webp)$' <<< "$files" | grep -v '^docs/screenshots/'; then exit 1; fi
       - name: No secret in the history
@@ -52,7 +56,8 @@ jobs:
           curl -sSfLO --retry 3 --max-time 60 "https://github.com/gitleaks/gitleaks/releases/download/v$VERSION/$archive"
           echo "$SHA256  $archive" | sha256sum --check
           tar -xzf "$archive" gitleaks
-          ./gitleaks git --redact --no-banner "$GITHUB_WORKSPACE"
+          # The options that gitleaks uses on its own, and `-m` for what a merge commit adds.
+          ./gitleaks git --redact --no-banner --log-opts="--full-history --all --diff-filter=tuxdb -m" "$GITHUB_WORKSPACE"
       - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         with:
           tool: cargo-audit,cargo-deny

@@ -1,13 +1,17 @@
 version: 2
 updates:
-  # One PR for the small updates. A major update gets its own.
   - package-ecosystem: cargo
     directory: /
     schedule:
       interval: weekly
     groups:
+      # The two must be on one version.
+      gpui:
+        patterns: ["gpui*"]
+      # One PR for the patches. Each other update gets its own, because Dependabot can call a
+      # breaking `0.x` update minor.
       cargo:
-        update-types: [minor, patch]
+        update-types: [patch]
   - package-ecosystem: github-actions
     directory: /
     schedule:
