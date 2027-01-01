@@ -74,7 +74,7 @@ sequenceDiagram
     W-->>You: Marks, candidates and orbits
 ```
 
-One analysis runs at a time. Opening another folder drops the results.
+You can start one analysis at a time. Opening another folder drops the results.
 
 ## 1. Read an image
 
@@ -185,17 +185,21 @@ flowchart TD
     A["Expected place, length and angle<br/>from the motion"] --> B["Fit a blurred line there"]
     B --> C{"Does the line pass<br/>the tests below?"}
     C -->|yes| Y["Streak measured"]
-    C -->|no| D["On a large image, try places beside it,<br/>as far as a box can be off"]
+    C -->|no| D["On an image of 1,280 pixels or more,<br/>try places beside it"]
     D --> E{"A line there that passes<br/>the same tests, about<br/>as long as expected?"}
     E -->|yes| Y
     E -->|no| Z["Nothing measured<br/>in this image"]
 ```
 
-- Each quarter must show, so that a few stars in a row do not pass as a line.
-- With no box, the line must stand higher above the sky, and be where the motion says. The window
-  calls it **filled in, not detected**.
-- An end that is off the image, or very near its edge, is not used.
-- Lines in fewer than two images mean **no streak found**.
+The tests:
+
+- Each quarter of the line must stand above the sky, so that a few stars in a row do not pass as
+  a line.
+- With no box, the line must also stand higher above the sky, and be where the motion says. The
+  window calls it **filled in, not detected**.
+
+After that, an end that is off the image, or very near its edge, is not used. Lines in fewer than
+two images mean **no streak found**.
 
 ## 4. Name the object
 
@@ -220,8 +224,8 @@ works out where the object would have been seen from the site at those times.
 
 - **Position difference:** the largest angle between a measured end and the prediction.
 - **Motion difference:** how far the change of direction differs from the predicted change, as a
-  percentage. The change is from the first end in the first image to the last end in the last
-  image, so it covers speed and direction over the whole group.
+  percentage. The change is from the first measured end to the last one. When both ends of the
+  group are there, that covers speed and direction from the first image to the last.
 
 ```mermaid
 flowchart TD
@@ -267,7 +271,7 @@ Each streak end gives two numbers (a direction), and the fit needs at least thre
 
 ```mermaid
 flowchart TD
-    A["Streak ends: direction, time, site"] --> B["Find each radius where a circle turns from<br/>the first end of the group to the last one<br/>in the time between them"]
+    A["Streak ends: direction, time, site"] --> B["Find each radius where a circle turns from<br/>the first measured end to the last one<br/>in the time between them"]
     B --> C["From each one, adjust the circle until<br/>it misses the ends as little as possible"]
     C --> D{"Average miss<br/>30″ or less?"}
     D -->|no| X["Drop it"]

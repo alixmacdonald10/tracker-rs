@@ -39,8 +39,8 @@ The app says which one is missing where it can tell. The README lists all four.
    - the next image starts later than the one before it, so a copy of a file does not join it.
 2. Pick a group and press Analyse. It needs at least 3 images. A bigger group uses the first,
    the middle and the last, because a long time span says more about the orbit, and says so.
-   One analysis runs at a time. You can look at other groups while it runs. Another folder drops
-   the results.
+   You can start one analysis at a time, and look at other groups while it runs. Another folder
+   drops the results.
 3. See the streaks, the candidates and the globe. Each measured image shows the model's box and
    confidence, and the measured streak. For a match, every image of the group shows where the
    catalogue puts the object. You can hide any of these. A box that does not move with the
