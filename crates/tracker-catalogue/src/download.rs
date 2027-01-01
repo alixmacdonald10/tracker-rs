@@ -170,10 +170,16 @@ fn refusal(body: impl Read, login: &Login, session: &str) -> String {
     // What arrived is worth showing, even when the rest did not.
     let _ = body.take(MOST_READ_OF_A_REFUSAL).read_to_end(&mut bytes);
     let mut text = String::from_utf8_lossy(&bytes).into_owned();
-    // JSON can write `/`, `"` and `\` after a backslash, so the search leaves backslashes out.
+    // JSON can write `/`, `"` and `\` after a backslash, and a reply can wrap a line. So the search
+    // leaves out backslashes, spaces and control characters.
     // shortcut: a password written another way, such as `\u0026`, is not found. A form that is
     // sent back is caught by its `password=`.
-    let bare = |text: &str| text.replace('\\', "");
+    let bare = |text: &str| {
+        text.replace(
+            |c: char| c == '\\' || c.is_whitespace() || c.is_control(),
+            "",
+        )
+    };
     let sessions = session
         .split("; ")
         .filter_map(|cookie| Some(cookie.split_once('=')?.1))
@@ -456,6 +462,16 @@ mod tests {
     #[case::not_the_password_as_json(
         "400 Bad Request",
         r#"{"password":"made&up=pass w\/o\"r\\d"}"#.to_owned(),
+        NOT_SHOWN.to_owned()
+    )]
+    #[case::not_the_password_wrapped(
+        "400 Bad Request",
+        format!("no {}.", PASSWORD.replace(' ', "\r\n")),
+        NOT_SHOWN.to_owned()
+    )]
+    #[case::not_the_password_split(
+        "400 Bad Request",
+        format!("no {}.", PASSWORD.replacen("up", "u\u{7}p", 1)),
         NOT_SHOWN.to_owned()
     )]
     #[case::not_the_form_sent_back(
