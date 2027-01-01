@@ -365,8 +365,9 @@ flowchart LR
 
 The jobs run side by side.
 
-- **security**: no commit of any branch adds a telescope image, model or catalogue file, an
-  archive, or a picture outside `docs/screenshots/`, even if a later commit deletes it.
+- **security**: no commit of any branch adds a telescope image, model or catalogue file, or a
+  binary file such as a picture or an archive, even if a later commit deletes it. The one
+  exception is a PNG screenshot in `docs/screenshots/`.
   [gitleaks](https://github.com/gitleaks/gitleaks) finds no secret in the history. `cargo audit` finds no known vulnerability. `cargo deny` accepts the licence and the
   source of each crate: `deny.toml` lists them. Each check runs when another one fails.
 - **lint**: `cargo fmt` and `cargo clippy`, on Linux.

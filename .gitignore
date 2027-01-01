@@ -25,4 +25,12 @@
 *.7z
 *.tar
 *.tgz
+*.tbz
+*.tbz2
+*.txz
+*.tzst
+*.rar
+*.lz
+*.lz4
+*.lzma
 .env*
