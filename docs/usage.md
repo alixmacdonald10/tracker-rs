@@ -118,7 +118,8 @@ marked "Not used in the analysis".
 You can start one analysis at a time, and look at other groups while it runs. Opening another
 folder drops all results.
 
-On the picture. The **Box**, **Streak** and **Catalogue** buttons under it show or hide each mark:
+The picture can show these marks. The **Box**, **Streak** and **Catalogue** buttons under it show
+or hide each one:
 
 | Mark | Meaning | Key |
 |------|---------|-----|

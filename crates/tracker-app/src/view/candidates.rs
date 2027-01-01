@@ -6,7 +6,7 @@ use tracker_session::{Candidate, Day, Identification, Login, Search, Settings, d
 use super::{
     Tracker,
     analysis::{Run, full_text, load_settings},
-    theme::{LINE, MUTED, Mark, SECONDARY, button, disabled_button, swatch},
+    theme::{LINE, MUTED, Mark, SECONDARY, SWATCH_WIDTH, button, disabled_button, swatch},
 };
 
 /// The most of the column that the panel takes, so that the picture keeps its space in a window
@@ -171,7 +171,7 @@ impl Tracker {
                 ["Number", "Offset", "Motion"].map(str::to_owned),
             );
             let list = div()
-                .id("rows")
+                .id(("rows", self.shown.group))
                 .max_h(px(height))
                 .overflow_y_scroll()
                 .children(panel.rows.into_iter().map(row));
@@ -201,7 +201,7 @@ impl Tracker {
         });
         Some(
             div()
-                .id("candidates")
+                .id(("candidates", self.shown.group))
                 .flex_none()
                 .max_h(relative(MAX_SHARE))
                 .overflow_y_scroll()
@@ -350,7 +350,7 @@ fn columns(mark: Div, name: Div, [number, offset, motion]: [String; 3]) -> Div {
         .items_center()
         .gap_2()
         .h(px(ROW_HEIGHT))
-        .child(div().flex().flex_none().w(px(18.0)).child(mark))
+        .child(div().flex().flex_none().w(px(SWATCH_WIDTH)).child(mark))
         .child(
             name.flex_1()
                 .min_w_0()

@@ -106,7 +106,7 @@ impl Tracker {
             .p_3()
             .child(
                 div()
-                    .id("status")
+                    .id(("status", self.shown.group))
                     .max_h(px(STATUS_MAX_HEIGHT))
                     .overflow_y_scroll()
                     .text_xs()
