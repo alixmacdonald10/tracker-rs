@@ -16,7 +16,7 @@ Give the app a folder of images. For three or more images of one object, it:
 2. measures where each streak starts and ends on the sky,
 3. looks in the Space-Track catalogue for an object that was there and moved that way,
 4. fits a circular orbit of its own to the streaks,
-5. draws both orbits on a globe that you can turn, with a time slider.
+5. slides out a globe with both orbits. You can turn it, and move through time with a slider.
 
 ```mermaid
 flowchart LR
