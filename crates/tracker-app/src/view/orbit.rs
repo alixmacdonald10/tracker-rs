@@ -1,6 +1,8 @@
 //! The orbits of the shown group: what the globe draws of them, and what the window says.
 
-use tracker_session::{Candidate, CircularOrbit, Instant, OrbitFit, Search, apart_deg};
+use tracker_session::{
+    ALONG_ARCSEC, Candidate, CircularOrbit, Instant, OrbitFit, Search, apart_deg,
+};
 
 use super::{Tracker, analysis::Run};
 use crate::globe::OrbitPath;
@@ -72,7 +74,13 @@ pub(super) fn drawn(known: &Known, epoch: Instant, time: Instant) -> (Vec<OrbitP
             lines.push(format!(
                 "Dashed: our orbit from {images} images. {rough} a circle."
             ));
-            lines.push(format!("Distance {}.", size_of(best)));
+            let size = size_of(best);
+            lines.push(format!(
+                "Distance from the telescope at the images: {size}."
+            ));
+            lines.push(format!(
+                "The ± assumes streak ends good to {ALONG_ARCSEC}″."
+            ));
             if beside && known.stretched {
                 let warning = "The catalogue orbit is stretched, so our circle can be far off.";
                 lines.push(warning.to_owned());
@@ -153,6 +161,7 @@ mod tests {
     const SAMPLE_LINE: &str = "Sample orbit, not from your images.";
     const SOLID_LINE: &str = "Solid: catalogue orbit of MADE UP 3. No error bar.";
     const NO_FIT_LINE: &str = "No orbit fits these streaks.";
+    const ENDS_LINE: &str = "The ± assumes streak ends good to 2″.";
     const WARNING_LINE: &str = "The catalogue orbit is stretched, so our circle can be far off.";
 
     fn epoch() -> Instant {
@@ -219,7 +228,8 @@ mod tests {
             [
                 SOLID_LINE,
                 "Dashed: our orbit from 3 images. Assumes a circle.",
-                "Distance 36,123 ± 80 km, tilt 10.2°."
+                "Distance from the telescope at the images: 36,123 ± 80 km, tilt 10.2°.",
+                ENDS_LINE
             ]
         );
     }
@@ -242,7 +252,8 @@ mod tests {
             lines,
             [
                 "Dashed: our orbit from 2 images. Rough, assumes a circle.",
-                "Distance 36,123 ± 80 km, tilt 10.2°."
+                "Distance from the telescope at the images: 36,123 ± 80 km, tilt 10.2°.",
+                ENDS_LINE
             ]
         );
     }
@@ -282,7 +293,8 @@ mod tests {
         assert_eq!(
             lines[1..],
             [
-                "Distance 6,006 ± 5 km, tilt 0.6°.",
+                "Distance from the telescope at the images: 6,006 ± 5 km, tilt 0.6°.",
+                ENDS_LINE,
                 "Another circle also fits: distance 3,270 ± 62 km, tilt 3.1°.",
                 "Another circle also fits: distance 1,000 ± 1 km, tilt 90.0°.",
             ]
@@ -338,7 +350,7 @@ mod tests {
             lines[0],
             "Dashed: our orbit from 3 images. Rough, assumes a circle."
         );
-        assert_eq!(lines.len(), 2);
+        assert_eq!(lines.len(), 3);
     }
 
     /// A finished analysis with this many streaks and these orbits.

@@ -9,9 +9,9 @@ use crate::{
 };
 
 const ARCSEC: f64 = std::f64::consts::PI / 180.0 / 3_600.0;
-/// The expected error of a sighting along the motion of the object and across it, in
-/// arcseconds. The end of a streak is much less exact along the streak than across it.
-const ALONG_ARCSEC: f64 = 2.0;
+/// The expected error of a sighting along the motion of the object, in arcseconds.
+pub const ALONG_ARCSEC: f64 = 2.0;
+/// The same across the motion. The end of a streak is much more exact across the streak.
 const ACROSS_ARCSEC: f64 = 0.5;
 /// A circle that is farther than this from the sightings on average (the root of the mean
 /// square), in arcseconds, does not explain them.
@@ -228,7 +228,7 @@ pub fn fit(sightings: &[Sighting]) -> Vec<OrbitFit> {
     let mut sightings = sightings.to_vec();
     sightings.sort_by_key(|sighting| sighting.time);
     let epoch = sightings[0].time;
-    // With all of them at one time, no radius turns far enough, and there is no start.
+    // With all of them at one time, no circle turns far enough to explain them.
     let rays = rays(&sightings);
 
     let mut circles: Vec<(Circle, f64)> = starts(&rays)

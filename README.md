@@ -24,8 +24,9 @@ catalogue puts it at the start and the end of the exposure.
 The app also fits a circular orbit to the streaks, with or without a match. The globe draws it as
 a dashed line, over the solid catalogue orbit. Under the globe are the distance from the
 telescope with a plus or minus, and the tilt. On made-up round orbits, twice the plus or minus
-holds the true distance about 95 times in 100 with errors of the expected size in the streaks,
-and about 92 times with errors twice that. With both orbits, the time bar says how far apart they
+holds the true distance about 95 times in 100 when each end of a streak is off on its own by the
+expected amount. It holds it less often when the errors are larger, or when both ends are off
+the same way. With both orbits, the time bar says how far apart they
 look from the telescope. With neither, the globe shows a made-up sample orbit.
 
 On the globe, drag to turn and scroll to zoom. The slider moves the time up to 24 hours each way

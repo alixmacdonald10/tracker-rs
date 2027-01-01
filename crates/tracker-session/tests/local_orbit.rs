@@ -52,8 +52,8 @@ fn every_local_group_has_an_orbit_near_the_one_of_its_header() {
         worst_km = worst_km.max(off_km);
     }
 
-    assert!(compared > 0, "no image stores an orbit");
     assert!(failures.is_empty(), "{failures:#?}");
+    assert!(compared > 0, "no image stores an orbit");
     // After the checks: the runner shows the output of a test that fails.
     println!(
         "{} groups have an orbit, {compared} with a stored orbit to compare, largest distance \

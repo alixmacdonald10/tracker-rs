@@ -125,14 +125,20 @@ impl Globe {
                 OBJECT_RADIUS_PX
             };
             let dot = disc(place(object), px(radius), rgb(orbit.colour));
-            // A ring shows where the object is while the Earth hides it.
+            // A ring shows where the object is while the Earth hides it. Our object is always
+            // a ring, so it gets faint then, as its orbit does.
+            let edge = if orbit.dashed && object.behind {
+                faint
+            } else {
+                rgb(orbit.colour)
+            };
             window.paint_quad(if orbit.dashed || object.behind {
                 quad(
                     dot.bounds,
                     px(radius),
                     transparent_black(),
                     px(1.5),
-                    rgb(orbit.colour),
+                    edge,
                     BorderStyle::Solid,
                 )
             } else {

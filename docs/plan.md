@@ -176,12 +176,13 @@ All names and numbers are made up.
 - Give the distance from the telescope at the first end, with a plus or minus of one standard
   error. The expected errors count in full, and more when the circle misses by more than they
   allow. On made-up orbits, twice the plus or minus holds the true distance about 95 times in
-  100 with the expected errors, and about 92 times with errors twice that.
+  100 when each end of a streak is off on its own by the expected amount, and about 92 times
+  with errors twice that. With errors that both ends share, it holds it less often.
 
 ### Compare and move through time
 
 - Draw the catalogue orbit as a solid line, marked "no error bar", and the fitted orbit as a
-  dashed line over it, however far you go. On most groups they lie on each other, so one solid
+  dashed line over it, however far you go. The two can lie on each other, so one solid
   line would hide the other. A ring marks our object round the catalogue dot.
 - With both, say how far apart they look from the telescope at the time of the slider. The
   growing gap shows how good the fit is.
