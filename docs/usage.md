@@ -268,7 +268,7 @@ under **NOT READ**, one for each file or folder.
 | cannot use the model file … | [Put the model in place](#put-the-model-in-place) |
 | cannot read image … again | The file changed or moved. Open the folder again |
 | cannot read the settings file / the settings file is not valid | Fix `tracker.toml`. The message says what is wrong |
-| No streak found. | The model must find the object in at least two of the three images, and the app must measure a line in two. Try a lower `confidence` in `tracker.toml` |
+| No streak found. | The model must find the object in at least two of the three images, and the app must measure a line in two. Try a lower `confidence` in `tracker.toml`. A [very short streak](#which-images-work) is also rejected |
 | Image …: nothing was measured. | The other images still count |
 | No orbit fits these streaks. | Fewer than 3 streak ends are on the images, or no circle passes near them |
 
