@@ -58,7 +58,7 @@ jobs:
           ./gitleaks git --redact --no-banner --log-opts="--full-history --all --diff-filter=tuxdb -m" "$GITHUB_WORKSPACE"
       # The repository is public. This finds a file only after the push, so it does not
       # prevent a leak (docs/adr/0001).
-      - name: No telescope image, model or catalogue file in the history
+      - name: No data file or other binary file in the history
         if: ${{ !cancelled() }}
         run: |
           # A failure of git must fail the step.
