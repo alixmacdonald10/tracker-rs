@@ -137,7 +137,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # Nothing to do when a tag holds this commit already, also a tag on a later one.
-          tags=$(git tag --contains HEAD --list 'v*')
+          tags=$(git tag --contains HEAD --list 'v[0-9]*')
           if [ -n "$tags" ]; then exit 0; fi
           version=$(git-cliff --bumped-version)
           gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$version" -f "sha=$GITHUB_SHA"
