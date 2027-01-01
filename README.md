@@ -12,7 +12,7 @@ out their orbits. It shows a streak detector at work: a YOLOv7 model from the au
 A satellite that crosses the view of a telescope leaves a short line on the image: a **streak**.
 Give the app a folder of images. For three or more images of one object, it:
 
-1. finds the streak in each image,
+1. finds the streak in three of them: the first, the middle and the last,
 2. measures where each streak starts and ends on the sky,
 3. looks in the Space-Track catalogue for an object that was there and moved that way,
 4. fits a circular orbit of its own to the streaks,
@@ -36,7 +36,8 @@ flowchart LR
   ([why](docs/adr/0002-the-thesis-model-finds-streaks.md)). Without it, the app opens and shows
   images but cannot analyse them.
 - **Your own images** with sky coordinates in the header, from a telescope that follows the
-  stars. See [which images work](docs/usage.md#which-images-work).
+  stars, with one moving object in each group, in a high orbit. See
+  [which images work](docs/usage.md#which-images-work).
 - **A [Space-Track](https://www.space-track.org) account**, to name objects.
 
 ## Quick start
@@ -47,8 +48,8 @@ cd tracker-rs
 cargo run -p tracker-app
 ```
 
-The first build takes a few minutes. Press **Open folder** (⌘O), choose a group, then press
-**Analyse** (A). Before that, [put the model in place](docs/usage.md#put-the-model-in-place).
+The first build takes a few minutes. [Put the model in place](docs/usage.md#put-the-model-in-place).
+Then press **Open folder** (⌘O), choose a group and press **Analyse** (A).
 
 ## Documentation
 

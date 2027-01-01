@@ -35,6 +35,8 @@ The pictures must also suit the method:
 - Each group shows **one moving object**.
 - The object is in a **high orbit**. The method is not checked on low ones.
 - A group needs **three images or more**, taken a few seconds apart.
+- The exposure is long enough to draw a streak of at least **1/160 of the longer side** of the
+  image. A shorter one is taken for a star.
 
 ## Put the model in place
 
@@ -109,16 +111,18 @@ Press **Analyse** (A). The app uses three images: the **first, the middle and th
 time between images says more about the orbit than many images close together. Other images are
 marked "not used in the analysis".
 
-One analysis runs at a time. You can look at other groups while it runs. Opening another folder
-drops all results.
+You can start one analysis at a time, and look at other groups while it runs. Opening another
+folder drops all results.
 
 On the picture:
 
 | Mark | Meaning | Key |
 |------|---------|-----|
-| Yellow box with a number | What the model found, and its confidence from 0 to 1 | `b` |
+| Yellow box with a number | The box that the model found for the moving object, and its confidence from 0 to 1 | `b` |
 | Teal line | The measured streak | `s` |
 | Pink rings | Where the catalogue puts the object at the start and the end of the exposure | `c` |
+
+Other boxes from the model are not shown. With no streak found, there is no box.
 
 **"Filled in, not detected"** means that the model missed the object in this image. The app knew
 from the other images where to look, and measured a line there.
@@ -149,7 +153,8 @@ searches again.
 - One download runs at a time. You cannot cancel it. Each of its two requests gives up after
   2 minutes.
 - The app does not ask for a saved day again. To get it again, delete the file
-  (`YYYY-MM-DD.tle` in the catalogue folder).
+  (`YYYY-MM-DD.tle` in the catalogue folder), press **Analyse** again, then **Download
+  catalogue**.
 - Space-Track limits how often you can ask, and its terms can forbid sharing what you download.
   Keep the files out of git.
 
@@ -249,8 +254,8 @@ under **NOT READ**, one for each file or folder.
 | the header has no CD matrix | Plate-solve it with software that writes a `CD` matrix |
 | the header has no … keyword | Add the card. See [the cards](how-it-works.md#1-read-an-image) |
 | the … keyword has a bad value | Fix the card that it names |
-| only two-dimensional unsigned 16-bit images are supported | Save the image in that form |
-| unsupported projection or distortion | Plate-solve it as plain `TAN` or `TPV` |
+| only two-dimensional unsigned 16-bit images are supported | Save the image in that form, at most 16,384 pixels on a side |
+| unsupported projection or distortion | Plate-solve it as plain `TAN`, or `TPV` with no term above `PV1_10` and `PV2_10` |
 | not a readable FITS file / the file ends before the last pixel | The file is damaged. Copy it again |
 | cannot open it | Check the permissions of the file |
 | a linked folder is not read | Open that folder itself |
@@ -263,7 +268,7 @@ under **NOT READ**, one for each file or folder.
 | cannot use the model file … | [Put the model in place](#put-the-model-in-place) |
 | cannot read image … again | The file changed or moved. Open the folder again |
 | cannot read the settings file / the settings file is not valid | Fix `tracker.toml`. The message says what is wrong |
-| No streak found. | The app needs lines in at least two images. Look at the images |
+| No streak found. | The model must find the object in at least two of the three images, and the app must measure a line in two. Try a lower `confidence` in `tracker.toml` |
 | Image …: nothing was measured. | The other images still count |
 | No orbit fits these streaks. | Fewer than 3 streak ends are on the images, or no circle passes near them |
 
@@ -321,7 +326,7 @@ uv run --locked --script tools/streak_reference.py ../tracker-data/prototype/orb
 
 Keep these answers out of git: they come from the real images.
 
-Before a pull request, run:
+Before a pull request, run these. `cargo audit` needs `cargo install cargo-audit` once.
 
 ```bash
 cargo fmt

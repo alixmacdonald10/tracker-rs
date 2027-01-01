@@ -99,6 +99,7 @@ better than a position that is wrong with no sign. It refuses:
 
 - `PC` matrices and distortion tables,
 - `SIP` or `PV` distortion cards on a `TAN` image,
+- a `TPV` image that uses a distortion term above `PV1_10` or `PV2_10`,
 - a `TPV` image without `PV1_1` or `PV2_1`,
 - angles that are not in degrees, a `LONPOLE` other than 180, or a reference point at or past the
   north pole.
@@ -152,7 +153,7 @@ The window shows this same picture.
 ### Ask the model
 
 The whole picture is shrunk or grown to fit 640 by 640, with grey bars if it is not square. The
-model returns boxes, each with a confidence. The app keeps those at 0.3 or more and drops a box that
+model returns boxes, each with a confidence. By default the app keeps those at 0.3 or more and drops a box that
 covers much the same area as a better one.
 
 The model can miss a streak, and it can report boxes that are not one.
@@ -166,8 +167,10 @@ telescope moves between images.
 It tries each way to take one box, or none, from each image. A way is possible when:
 
 - at least two boxes are taken,
-- the boxes lie on one straight, steady path, and
-- each box is about the size of the line that this speed draws during the exposure.
+- the boxes lie on one straight, steady path,
+- each box is about the size of the line that this speed draws during the exposure, and
+- that line is at least 1/160 of the longer side of the image. A shorter one is taken for a
+  star.
 
 The way with the most boxes wins, then the most boxes clear of the image edge, then the closest
 fit. Only the 20 best boxes of each image are tried.
@@ -180,10 +183,10 @@ app fits a blurred line there. This works also in an image where the model found
 ```mermaid
 flowchart TD
     A["Expected place, length and angle<br/>from the motion"] --> B["Fit a blurred line there"]
-    B --> C{"Does each quarter of the line<br/>stand above the sky?"}
+    B --> C{"Does the line pass<br/>the tests below?"}
     C -->|yes| Y["Streak measured"]
-    C -->|no| D["Try places beside it,<br/>as far as a box can be off"]
-    D --> E{"A line of about the<br/>expected length there?"}
+    C -->|no| D["On a large image, try places beside it,<br/>as far as a box can be off"]
+    D --> E{"A line there that passes<br/>the same tests, about<br/>as long as expected?"}
     E -->|yes| Y
     E -->|no| Z["Nothing measured<br/>in this image"]
 ```
@@ -216,17 +219,18 @@ For each object in the catalogue file of that day, the app takes the elements ne
 works out where the object would have been seen from the site at those times.
 
 - **Position difference:** the largest angle between a measured end and the prediction.
-- **Motion difference:** how far the change of direction, from the first end to the last, differs
-  from the predicted change, as a percentage. It covers speed and direction.
+- **Motion difference:** how far the change of direction differs from the predicted change, as a
+  percentage. The change is from the first end in the first image to the last end in the last
+  image, so it covers speed and direction over the whole group.
 
 ```mermaid
 flowchart TD
     A["Each object in the file"] --> B{"Within 1°?"}
     B -->|no| X["Not listed"]
     B -->|yes| C["Candidate"]
-    C --> D{"Position within 5′<br/>and motion within 10%?"}
+    C --> D{"Within the limits?<br/>By default 5′ in position<br/>and 10% in motion"}
     D -->|yes| E["Listed first. The nearest<br/>of these is the match"]
-    D -->|no| F["Listed after, nearest first"]
+    D -->|no| F["Listed after, nearest first,<br/>up to 5 in all"]
 ```
 
 Two small effects are left out of the comparison: the shift of the stars due to the motion of the
@@ -263,7 +267,7 @@ Each streak end gives two numbers (a direction), and the fit needs at least thre
 
 ```mermaid
 flowchart TD
-    A["Streak ends: direction, time, site"] --> B["Find each radius where a circle turns<br/>from the first end to the last<br/>in the time between them"]
+    A["Streak ends: direction, time, site"] --> B["Find each radius where a circle turns from<br/>the first end of the group to the last one<br/>in the time between them"]
     B --> C["From each one, adjust the circle until<br/>it misses the ends as little as possible"]
     C --> D{"Average miss<br/>30″ or less?"}
     D -->|no| X["Drop it"]
