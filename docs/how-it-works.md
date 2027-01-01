@@ -67,9 +67,9 @@ sequenceDiagram
     You->>W: Press Analyse
     W->>B: Start
     B->>D: Read tracker.toml, the model and 3 images
-    B->>B: Find boxes, pick the moving ones, fit lines
+    Note over B: Find boxes, pick the moving ones, fit lines
     B->>D: Read the catalogue file of that day
-    B->>B: Compare with the catalogue, fit an orbit
+    Note over B: Compare with the catalogue, fit an orbit
     B-->>W: Result
     W-->>You: Marks, candidates and orbits
 ```
