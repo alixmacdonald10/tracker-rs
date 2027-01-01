@@ -233,6 +233,7 @@ mod tests {
         assert!(apart(km(path.ring[0]), orbit.position_km(epoch).unwrap()) < 0.001);
         assert!(apart(km(path.object), orbit.position_km(later).unwrap()) < 0.001);
         assert_eq!(path.colour, CATALOGUE);
+        assert!(!path.dashed);
         assert_ne!(OrbitPath::fitted(&self::orbit(), epoch).colour, CATALOGUE);
     }
 
