@@ -38,7 +38,7 @@ const NOTES_SHARE: f32 = 0.4;
 const SLIDE: SpringConfig = SpringConfig::new(600.0, 49.0, 1.0);
 /// More than the time bar needs, also when its words take three lines. The bar gets this part of
 /// the slide as its height.
-const TIME_BAR_ROOM_PX: f32 = 120.0;
+const TIME_BAR_ROOM_PX: f32 = 130.0;
 
 /// A drag that started on the globe.
 struct TurnDrag;
@@ -208,11 +208,7 @@ impl Tracker {
         let out = self.sky.drawer.out()?;
         // The panel keeps its full width as it slides, so that the globe moves and does not grow.
         let width = (window.viewport_size().width - px(SIDEBAR_WIDTH)) / 2.0;
-        let panel = div()
-            .flex()
-            .flex_none()
-            .w(width)
-            .child(self.globe_panel(cx));
+        let panel = self.globe_panel(cx).flex_none().w(width);
         let drawer = div().flex().flex_none().overflow_hidden().child(panel);
         Some(
             drawer.with_spring("globe-drawer", slide_to_out(out), move |drawer, shown| {
