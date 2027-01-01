@@ -3,19 +3,104 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    # Each Monday, only for `security`: a new advisory arrives with no code change.
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+
+# A new push to a PR stops the run of the push before. Each other run goes to its end.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # `Cargo.toml` optimises each crate, so that a local run is quick. CI needs a quick build
+  # more than quick tests.
+  CARGO_PROFILE_DEV_OPT_LEVEL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
 
 jobs:
-  check:
-    # Linux, because GitHub often has no free macOS runner. The window builds here with no
-    # display support, so check the macOS build and the window on a Mac.
+  security:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The whole history, for the search for secrets.
+          fetch-depth: 0
+          persist-credentials: false
+      # The repository is public. This finds a file only after the push, so it does not
+      # prevent a leak (docs/adr/0001).
+      - name: No telescope image, model or catalogue file
+        run: |
+          files=$(git ls-files -z | tr '\0' '\n')
+          if grep -iE '\.(fit|fits|fts|onnx|pt|tle|part)$' <<< "$files"; then exit 1; fi
+          # The made-up screenshots are the only pictures.
+          if grep -iE '\.(png|jpe?g|gif|bmp|tiff?|webp)$' <<< "$files" | grep -v '^docs/screenshots/'; then exit 1; fi
+      - name: No secret in the history
+        env:
+          # No bot updates these two. Change them together.
+          VERSION: "8.30.1"
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          cd "$RUNNER_TEMP"
+          archive="gitleaks_${VERSION}_linux_x64.tar.gz"
+          curl -sSfLO --retry 3 --max-time 60 "https://github.com/gitleaks/gitleaks/releases/download/v$VERSION/$archive"
+          echo "$SHA256  $archive" | sha256sum --check
+          tar -xzf "$archive" gitleaks
+          ./gitleaks git --redact --no-banner "$GITHUB_WORKSPACE"
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
+        with:
+          tool: cargo-audit,cargo-deny
+          fallback: none
+      - run: cargo audit
+      - run: cargo deny --locked check licenses sources
+
+  lint:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The runner can have an older Rust than `rust-version` in `Cargo.toml`.
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
       - run: rustup default stable
+      # First, because it needs no build.
       - run: cargo fmt --all --check
-      - run: cargo clippy --all-targets --all-features -- -D warnings
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
+
+  test:
+    if: github.event_name != 'schedule'
+    # Linux, because a macOS job can wait a long time for a runner. The window builds here with
+    # no display support, so `build-macos` checks the macOS build.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal
+      - run: rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       # Tests that need the local images are marked `ignore`, so they do not run here.
-      - run: cargo test --all-features
-      - run: cargo install cargo-audit --locked
-      - run: cargo audit
+      - run: cargo test --locked --all-features
+
+  build-macos:
+    if: github.event_name != 'schedule'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal
+      - run: rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build --locked --release -p tracker-app
