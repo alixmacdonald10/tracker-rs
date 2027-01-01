@@ -79,8 +79,8 @@ flowchart TD
     N -->|yes| A["Press Analyse"]
     A --> S{"Streaks<br/>found?"}
     S -->|no| NS["No streak found"]
-    S -->|yes| G["The globe slides out"]
-    G --> C{"Catalogue saved<br/>for that day?"}
+    S -->|yes| GL["The globe slides out"]
+    GL --> C{"Catalogue saved<br/>for that day?"}
     C -->|no| D["Press Download catalogue"]
     D --> C
     C -->|yes| M{"An object within<br/>the limits?"}
