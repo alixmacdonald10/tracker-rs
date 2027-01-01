@@ -16,6 +16,7 @@ Letting a stranger run it is not a goal.
 - No real images, and nothing made from them: no measurements, figures, object names or times.
 - Documentation uses mock images only. Everything else uses the real local images.
 - No Space-Track downloads, no logins and no model file.
+- A blurred or watermarked copy of a real image is still made from it, so it stays out too.
 
 ## What the images must have
 
@@ -216,7 +217,7 @@ The folder of the catalogue records (`../tracker-data/catalogue`) is a setting t
 ## Crates
 
 - `tracker-orbit`: time, coordinates, the orbit fit and its plus or minus. No files, no network.
-- `tracker-image`: read FITS images, run the model, measure streaks. Uses orbit.
+- `tracker-image`: read FITS images, run the model, measure streaks. Uses no other crate here.
 - `tracker-catalogue`: download, cache and match catalogue orbits. Uses orbit.
 - `tracker-session`: runs the three in order, so the whole process can be tested without the
   window. Uses all of the above.
@@ -286,8 +287,13 @@ Each step builds its own error screens.
    times in 100.
 7. **Mock images, screenshots and README.** Done when the documentation shows mocks only.
 
-Before step 7, check what the licence of the YOLOv7 code (GPL-3.0) and your permission for the
-training images allow you to publish.
+The made-up images are for the README screenshot only. The script that makes them is kept with
+the local data, not in this repository. The user guide is [usage.md](usage.md), and
+[how-it-works.md](how-it-works.md) explains the method.
+
+The licence check for step 7: this repository holds no YOLOv7 code (GPL-3.0), no model file and
+no training image. The README and its screenshot therefore publish none of them. This is our own
+reading, not legal advice. The model stays out ([ADR 0002](adr/0002-the-thesis-model-finds-streaks.md)).
 
 ## Later
 

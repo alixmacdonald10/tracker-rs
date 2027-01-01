@@ -15,5 +15,3 @@
 # A download that was cut off.
 *.part
 .env*
-# Made-up images for the documentation are the one exception.
-!docs/mocks/*.fits
