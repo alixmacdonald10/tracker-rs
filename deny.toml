@@ -1,0 +1,23 @@
+# For `cargo deny check licenses sources`. `cargo audit` checks the advisories.
+
+[graph]
+all-features = true
+
+# The licences of the crates in use. Read the terms of a licence before you add it.
+[licenses]
+allow = [
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Zlib",
+]
+
+# Crates come from crates.io only.
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
