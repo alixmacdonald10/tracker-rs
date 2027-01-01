@@ -5,7 +5,7 @@ mod frames;
 
 use std::f64::consts::TAU;
 
-pub use fit::{OrbitFit, fit};
+pub use fit::{ALONG_ARCSEC, OrbitFit, fit};
 pub use frames::{
     Sighting, angle_deg, direction, direction_to, of_date_to_j2000, site_km, teme_to_j2000,
 };
