@@ -33,19 +33,17 @@ jobs:
           # The whole history, for the search for secrets.
           fetch-depth: 0
           persist-credentials: false
-      # The repository is public. This finds a file only after the push, so it does not
-      # prevent a leak (docs/adr/0001).
-      - name: No telescope image, model or catalogue file in the history
-        run: |
-          # A failure of git must fail the step.
-          set -o pipefail
-          # Each name in each commit of each branch, because a deleted file stays public. `-m`
-          # adds what a merge commit changes.
-          files=$(git log --all -m -z --name-only --pretty=format: | tr '\0' '\n')
-          if grep -iE '\.(fit|fits|fts|onnx|pt|tle|part)(\.(gz|bz2|xz|zip|fz))?$' <<< "$files"; then exit 1; fi
-          # The made-up screenshots are the only pictures.
-          if grep -iE '\.(png|jpe?g|gif|bmp|tiff?|webp)$' <<< "$files" | grep -v '^docs/screenshots/'; then exit 1; fi
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
+        with:
+          tool: cargo-audit,cargo-deny
+          fallback: none
+      # Each check runs when one before it fails. A finding in the history stays until the
+      # history changes, and must not hide the other results.
+      - run: cargo audit
+      - if: ${{ !cancelled() }}
+        run: cargo deny --locked check licenses sources
       - name: No secret in the history
+        if: ${{ !cancelled() }}
         env:
           # No bot updates these two. Change them together.
           VERSION: "8.30.1"
@@ -58,12 +56,19 @@ jobs:
           tar -xzf "$archive" gitleaks
           # The options that gitleaks uses on its own, and `-m` for what a merge commit adds.
           ./gitleaks git --redact --no-banner --log-opts="--full-history --all --diff-filter=tuxdb -m" "$GITHUB_WORKSPACE"
-      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
-        with:
-          tool: cargo-audit,cargo-deny
-          fallback: none
-      - run: cargo audit
-      - run: cargo deny --locked check licenses sources
+      # The repository is public. This finds a file only after the push, so it does not
+      # prevent a leak (docs/adr/0001).
+      - name: No telescope image, model or catalogue file in the history
+        if: ${{ !cancelled() }}
+        run: |
+          # A failure of git must fail the step.
+          set -o pipefail
+          # Each name in each commit of each branch, because a deleted file stays public. `-m`
+          # adds what a merge commit changes. An archive can hold any of these files.
+          files=$(git log --all -m -z --name-only --pretty=format: | tr '\0' '\n')
+          if grep -iE '\.(fit|fits|fts|onnx|pt|tle|part|fz|gz|bz2|xz|zst|z|zip|7z|tar|tgz)$' <<< "$files"; then exit 1; fi
+          # The made-up screenshots are the only pictures.
+          if grep -iE '\.(png|jpe?g|gif|bmp|tiff?|webp)$' <<< "$files" | grep -v '^docs/screenshots/'; then exit 1; fi
 
   lint:
     if: github.event_name != 'schedule'
