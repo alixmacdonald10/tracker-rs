@@ -3,8 +3,8 @@
 Find satellites in telescope images, name them from a catalogue and draw their orbits.
 
 **Status:** the window opens a folder, groups the images, shows them beside a globe, finds the
-streaks of a moving object and names it from a catalogue. It does not fit an orbit of its own
-yet. See [the plan](docs/plan.md). It is tried only on macOS.
+streaks of a moving object, names it from a catalogue and fits an orbit of its own. See
+[the plan](docs/plan.md). It is tried only on macOS.
 
 ## Use
 
@@ -19,8 +19,14 @@ The app then looks for the streaks in the [catalogue](#catalogue) records of tha
 under the picture holds the objects within a degree of the streaks. The **match** is the nearest
 one that is within the limits of position and motion. With no match, the object is unknown. For a
 match, the globe shows its catalogue orbit, and every image of the group shows where the
-catalogue puts it at the start and the end of the exposure. Until then the globe shows a made-up
-sample orbit.
+catalogue puts it at the start and the end of the exposure.
+
+The app also fits a circular orbit to the streaks, with or without a match. The globe draws it as
+a dashed line, over the solid catalogue orbit. Under the globe are the distance from the
+telescope with a plus or minus, and the tilt. On made-up round orbits, twice the plus or minus
+holds the true distance about 95 times in 100 with errors of the expected size in the streaks,
+and about 92 times with errors twice that. With both orbits, the time bar says how far apart they
+look from the telescope. With neither, the globe shows a made-up sample orbit.
 
 On the globe, drag to turn and scroll to zoom. The slider moves the time up to 24 hours each way
 from the start of the chosen group.
@@ -62,6 +68,9 @@ catalogue = "../tracker-data/catalogue"
 match_arcmin = 5.0
 # How much the motion of a match can differ, in percent: above 0 and no more than 100.
 match_percent = 10.0
+# The app warns when the catalogue orbit of a match is more stretched than this (its
+# eccentricity), because our orbit is a circle: above 0 and no more than 1.
+eccentricity = 0.01
 ```
 
 ## Commands

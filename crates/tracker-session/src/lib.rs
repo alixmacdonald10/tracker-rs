@@ -1,11 +1,12 @@
 //! Turn a folder of images into groups, a group into streaks, and streaks into catalogue
-//! candidates. Fitted orbits come later.
+//! candidates and a fitted orbit.
 
 mod analyse;
 mod error;
 mod folder;
 mod group;
 mod identify;
+mod orbit;
 mod settings;
 mod track;
 
@@ -25,7 +26,8 @@ pub use error::{AnalyseError, ErrorCode, SessionError, SettingsError, Unread};
 pub use folder::{Folder, Unreadable, open_folder};
 pub use group::{Group, ImageFile, group};
 pub use identify::{Identification, Search, identify, place};
+pub use orbit::{apart_deg, fit_orbits};
 pub use settings::Settings;
 pub use tracker_catalogue::{Candidate, CatalogueError, Day, Limits, Login, Orbit, download};
 pub use tracker_image::{Detection, Image, ImageError, SkyPosition, Streak, stretch};
-pub use tracker_orbit::{CircularOrbit, Duration, EARTH_RADIUS_KM, Instant, earth_angle};
+pub use tracker_orbit::{CircularOrbit, Duration, EARTH_RADIUS_KM, Instant, OrbitFit, earth_angle};

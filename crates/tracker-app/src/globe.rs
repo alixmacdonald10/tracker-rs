@@ -1,4 +1,4 @@
-//! Draws the globe: the Earth, its coastlines, and an orbit with the object on it.
+//! Draws the globe: the Earth, its coastlines, and orbits with the object on each.
 
 use std::rc::Rc;
 
@@ -13,18 +13,26 @@ use crate::camera::{Camera, Seen, pieces};
 const OCEAN: u32 = 0x0017_2a3d;
 const COAST: u32 = 0x006f_93ae;
 /// The sample orbit.
-const SAMPLE: u32 = 0x00e0_a458;
+pub const SAMPLE: u32 = 0x00e0_a458;
 /// What comes from the catalogue: its orbit here, and its marks on the pictures.
 pub const CATALOGUE: u32 = 0x00e0_7ad9;
+/// Our fitted orbit.
+pub const FITTED: u32 = 0x006c_e0a0;
 /// How solid the part of an orbit is that the Earth hides, out of 255.
 const BEHIND_ALPHA: u32 = 0x48;
 const OBJECT_RADIUS_PX: f32 = 5.0;
+/// The ring round our object. It leaves the dot of the catalogue in sight inside it.
+const RING_RADIUS_PX: f32 = 9.0;
+/// The lengths of a dash and of the gap after it.
+const DASH_PX: [f32; 2] = [7.0, 5.0];
 
 /// An orbit to draw, in Earth radii.
 pub struct OrbitPath {
     pub ring: Vec<[f64; 3]>,
     pub object: [f64; 3],
-    colour: u32,
+    pub colour: u32,
+    /// A dashed line with a ring for the object, so that an orbit under it stays in sight.
+    dashed: bool,
 }
 
 impl OrbitPath {
@@ -32,6 +40,15 @@ impl OrbitPath {
     #[must_use]
     pub fn of(orbit: &CircularOrbit, time: Instant) -> Self {
         Self::from_km(orbit.ring_km(), orbit.position_km(time), SAMPLE)
+    }
+
+    /// The whole of our fitted orbit, and the place of the object on it at `time`.
+    #[must_use]
+    pub fn fitted(orbit: &CircularOrbit, time: Instant) -> Self {
+        Self {
+            dashed: true,
+            ..Self::from_km(orbit.ring_km(), orbit.position_km(time), FITTED)
+        }
     }
 
     /// One turn of a catalogue orbit from `from`, and the place of the object at `time`.
@@ -51,6 +68,7 @@ impl OrbitPath {
             ring: ring.into_iter().map(radii).collect(),
             object: radii(object),
             colour,
+            dashed: false,
         }
     }
 }
@@ -62,7 +80,8 @@ pub struct Globe {
     pub coastlines: Rc<[Vec<[f64; 3]>]>,
     /// How far the Earth has turned, in radians.
     pub earth_angle: f64,
-    pub orbit: Option<OrbitPath>,
+    /// Drawn in this order, each over those before it.
+    pub orbits: Vec<OrbitPath>,
 }
 
 impl Globe {
@@ -71,7 +90,7 @@ impl Globe {
         let half_side = f32::from(bounds.size.width.min(bounds.size.height)) / 2.0;
         let scale = self
             .camera
-            .pixels_per_radius(half_side.into(), extent(self.orbit.as_ref()));
+            .pixels_per_radius(half_side.into(), extent(&self.orbits));
         let centre = bounds.center();
         let place = |seen: Seen| {
             point(
@@ -90,29 +109,36 @@ impl Globe {
                 .collect();
             pieces(&seen, false)
         });
-        stroke(window, coasts, place, 1.0, rgb(COAST));
+        stroke(window, coasts, place, (1.0, false), rgb(COAST));
 
-        let Some(orbit) = &self.orbit else { return };
-        let ring: Vec<Seen> = orbit.ring.iter().map(see).collect();
-        let faint = rgba((orbit.colour << 8) | BEHIND_ALPHA);
-        stroke(window, pieces(&ring, true), place, 1.5, faint);
-        stroke(window, pieces(&ring, false), place, 1.5, rgb(orbit.colour));
+        for orbit in &self.orbits {
+            let ring: Vec<Seen> = orbit.ring.iter().map(see).collect();
+            let faint = rgba((orbit.colour << 8) | BEHIND_ALPHA);
+            let line = (if orbit.dashed { 2.0 } else { 1.5 }, orbit.dashed);
+            stroke(window, pieces(&ring, true), place, line, faint);
+            stroke(window, pieces(&ring, false), place, line, rgb(orbit.colour));
 
-        let object = see(&orbit.object);
-        let dot = disc(place(object), px(OBJECT_RADIUS_PX), rgb(orbit.colour));
-        window.paint_quad(if object.behind {
+            let object = see(&orbit.object);
+            let radius = if orbit.dashed {
+                RING_RADIUS_PX
+            } else {
+                OBJECT_RADIUS_PX
+            };
+            let dot = disc(place(object), px(radius), rgb(orbit.colour));
             // A ring shows where the object is while the Earth hides it.
-            quad(
-                dot.bounds,
-                px(OBJECT_RADIUS_PX),
-                transparent_black(),
-                px(1.5),
-                rgb(orbit.colour),
-                BorderStyle::Solid,
-            )
-        } else {
-            dot
-        });
+            window.paint_quad(if orbit.dashed || object.behind {
+                quad(
+                    dot.bounds,
+                    px(radius),
+                    transparent_black(),
+                    px(1.5),
+                    rgb(orbit.colour),
+                    BorderStyle::Solid,
+                )
+            } else {
+                dot
+            });
+        }
     }
 }
 
@@ -140,15 +166,18 @@ fn disc(centre: Point<Pixels>, radius: Pixels, colour: gpui::Rgba) -> gpui::Pain
     .corner_radii(radius)
 }
 
-/// Draws lines as one path.
+/// Draws lines as one path, of a width and dashed or not.
 fn stroke(
     window: &mut Window,
     lines: impl IntoIterator<Item = Vec<Seen>>,
     place: impl Fn(Seen) -> Point<Pixels>,
-    width: f32,
+    (width, dashed): (f32, bool),
     colour: gpui::Rgba,
 ) {
     let mut path = PathBuilder::stroke(px(width));
+    if dashed {
+        path = path.dash_array(&DASH_PX.map(px));
+    }
     for line in lines {
         let mut points = line.into_iter().map(&place);
         if let Some(first) = points.next() {
@@ -163,9 +192,9 @@ fn stroke(
 }
 
 /// The distance from the centre of the Earth to the farthest thing drawn, in Earth radii.
-fn extent(orbit: Option<&OrbitPath>) -> f64 {
-    orbit
-        .into_iter()
+fn extent(orbits: &[OrbitPath]) -> f64 {
+    orbits
+        .iter()
         .flat_map(|orbit| &orbit.ring)
         .map(|[x, y, z]| (x * x + y * y + z * z).sqrt())
         .fold(1.0, f64::max)
@@ -300,7 +329,28 @@ mod tests {
     fn the_drawing_reaches_to_the_orbit_or_else_to_the_surface() {
         let orbit = orbit();
 
-        assert!((extent(Some(&OrbitPath::of(&orbit, orbit.epoch))) - 3.0).abs() < 1e-6);
-        assert!((extent(None) - 1.0).abs() < 1e-9);
+        let farther = CircularOrbit {
+            radius_km: 2.0 * orbit.radius_km,
+            ..orbit
+        };
+        let path = |orbit| OrbitPath::of(&orbit, orbit.epoch);
+
+        assert!((extent(&[path(orbit)]) - 3.0).abs() < 1e-6);
+        assert!((extent(&[path(orbit), path(farther)]) - 6.0).abs() < 1e-6);
+        assert!((extent(&[path(farther), path(orbit)]) - 6.0).abs() < 1e-6);
+        assert!((extent(&[]) - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn draws_our_orbit_dashed_in_its_own_colour() {
+        let orbit = orbit();
+        let later = orbit.epoch + Duration::from_seconds(600.0);
+
+        let path = OrbitPath::fitted(&orbit, later);
+
+        assert_eq!((path.colour, path.dashed), (FITTED, true));
+        assert!(!OrbitPath::of(&orbit, later).dashed);
+        assert_near(path.object, OrbitPath::of(&orbit, later).object);
+        assert_near(path.ring[path.ring.len() / 4], [0.0, 3.0, 0.0]);
     }
 }

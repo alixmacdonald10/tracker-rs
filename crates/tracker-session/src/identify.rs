@@ -11,6 +11,8 @@ use crate::{Analysis, Settings, Shot};
 pub struct Search {
     pub day: Day,
     pub limits: Limits,
+    /// A match that is more stretched than this gets a warning.
+    pub eccentricity: f64,
     /// Those within the limits first, then the nearest.
     pub candidates: Vec<Candidate>,
 }
@@ -22,6 +24,13 @@ impl Search {
         self.candidates
             .first()
             .filter(|candidate| candidate.within(self.limits))
+    }
+
+    /// Whether the orbit of the match is so stretched that a circle can be far off.
+    #[must_use]
+    pub fn stretched(&self) -> bool {
+        self.matched()
+            .is_some_and(|candidate| candidate.orbit.eccentricity() > self.eccentricity)
     }
 }
 
@@ -49,6 +58,7 @@ pub fn identify(analysis: &Analysis, settings: &Settings) -> Option<Identificati
     Some(Identification::Searched(Search {
         day,
         limits,
+        eccentricity: settings.eccentricity,
         candidates: search(&objects, &sightings, limits),
     }))
 }
@@ -73,7 +83,7 @@ pub fn place(shot: &Shot, orbit: &Orbit) -> Option<[[f64; 2]; 2]> {
 }
 
 /// Each end of each streak that is on its image, as a direction from the telescope.
-fn sightings(analysis: &Analysis) -> Vec<Sighting> {
+pub(crate) fn sightings(analysis: &Analysis) -> Vec<Sighting> {
     let mut sightings = Vec::new();
     for image in &analysis.images {
         let (Some(shot), Some(streak)) = (&image.shot, image.streak) else {
@@ -95,13 +105,13 @@ fn sightings(analysis: &Analysis) -> Vec<Sighting> {
 }
 
 /// Where the telescope of `shot` is at `time`.
-fn observer(shot: &Shot, time: Instant) -> [f64; 3] {
+pub(crate) fn observer(shot: &Shot, time: Instant) -> [f64; 3] {
     let site = shot.site;
     site_km(site.latitude_deg, site.longitude_deg, site.altitude_m, time)
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::{fs, io::Cursor};
 
     use rstest::rstest;
@@ -110,7 +120,9 @@ mod tests {
 
     use super::*;
     use crate::{
-        Measured, made_up_elements::three_lines, made_up_fits::fits_bytes_at,
+        Measured,
+        made_up_elements::{stretched, three_lines},
+        made_up_fits::fits_bytes_at,
         temporary_folder::TempFolder,
     };
 
@@ -142,7 +154,7 @@ mod tests {
     }
 
     /// `second` seconds after the start of the made-up night.
-    fn time(second: u32) -> Instant {
+    pub(crate) fn time(second: u32) -> Instant {
         Instant::from_datetime(2030, 1, 2, 3, 4, f64::from(second)).unwrap()
     }
 
@@ -195,7 +207,7 @@ mod tests {
         }
     }
 
-    fn orbit(number: i32, angle_deg: f64) -> Orbit {
+    pub(crate) fn orbit(number: i32, angle_deg: f64) -> Orbit {
         read(&elements(number, angle_deg))
             .remove(0)
             .orbits
@@ -203,7 +215,7 @@ mod tests {
     }
 
     /// The analysis of three images of the made-up object 3.
-    fn analysis() -> Analysis {
+    pub(crate) fn analysis() -> Analysis {
         let orbit = orbit(3, 100.0);
         Analysis {
             images: [(0, 0), (2, 20), (4, 40)]
@@ -252,6 +264,55 @@ mod tests {
                 "{got:?} is not {want:?}"
             );
         }
+    }
+
+    #[rstest]
+    #[case::nearly_round(0.005, 0.01, false)]
+    #[case::stretched(0.02, 0.01, true)]
+    #[case::allowed_by_the_settings(0.02, 0.05, false)]
+    #[case::at_the_limit(0.02, 0.02, false)]
+    fn says_when_the_match_is_stretched(
+        #[case] eccentricity: f64,
+        #[case] limit: f64,
+        #[case] warns: bool,
+    ) {
+        let text = stretched(3, time(0), HIGH, 100.0, eccentricity);
+        let records = Records::with("2030-01-02.tle", &text);
+        let orbit = read(&text).remove(0).orbits.remove(0);
+        let analysis = Analysis {
+            images: vec![measured(0, 0, &orbit), measured(2, 40, &orbit)],
+        };
+        let settings = Settings {
+            eccentricity: limit,
+            ..records.settings()
+        };
+
+        let search = searched(&analysis, &settings);
+
+        assert!(search.matched().is_some(), "{search:?}");
+        assert_eq!(search.stretched(), warns);
+    }
+
+    // Each streak is moved 100 pixels, which is 6 arcminutes: near enough to be listed.
+    #[test]
+    fn a_stretched_object_that_is_only_near_is_not_warned_of() {
+        let text = stretched(3, time(0), HIGH, 100.0, 0.02);
+        let records = Records::with("2030-01-02.tle", &text);
+        let orbit = read(&text).remove(0).orbits.remove(0);
+        let mut analysis = Analysis {
+            images: vec![measured(0, 0, &orbit), measured(2, 40, &orbit)],
+        };
+        for image in &mut analysis.images {
+            let streak = image.streak.as_mut().unwrap();
+            streak.start[1] += 100.0;
+            streak.end[1] += 100.0;
+        }
+
+        let search = searched(&analysis, &records.settings());
+
+        assert_eq!(search.candidates.len(), 1);
+        assert!(search.matched().is_none());
+        assert!(!search.stretched());
     }
 
     #[test]

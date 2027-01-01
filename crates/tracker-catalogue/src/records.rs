@@ -17,6 +17,12 @@ pub struct Orbit {
 }
 
 impl Orbit {
+    /// How stretched the orbit is: 0 for a circle, and nearly 1 for a very long ellipse.
+    #[must_use]
+    pub fn eccentricity(&self) -> f64 {
+        self.elements.eccen
+    }
+
     /// The time that the elements are for.
     #[must_use]
     pub fn epoch(&self) -> Instant {
@@ -230,6 +236,13 @@ mod tests {
     #[case::short_lines("0 A\n1 2\n2 2")]
     fn text_with_no_element_sets_holds_no_object(#[case] text: &str) {
         assert!(read(text).is_empty());
+    }
+
+    #[test]
+    fn says_how_stretched_the_orbit_is() {
+        let objects = read(&stretched(3, epoch(), 1.0, 0.0, 0.25));
+
+        assert!((objects[0].orbits[0].eccentricity() - 0.25).abs() < 1e-6);
     }
 
     #[test]

@@ -6,10 +6,11 @@ use satkit::{
     earth_orientation_params::{self, EopRecord},
     frametransform,
     itrfcoord::ITRFCoord,
-    mathtypes::Vector3,
+    lpephem,
+    mathtypes::{Quaternion, Vector3},
 };
 
-use crate::{Instant, earth_angle};
+use crate::{Duration, Instant, SPEED_OF_LIGHT_KM_S, earth_angle};
 
 /// One measured direction to an object.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -70,6 +71,40 @@ pub fn site_km(latitude_deg: f64, longitude_deg: f64, altitude_m: f64, time: Ins
 pub fn teme_to_j2000(time: Instant, position_km: [f64; 3]) -> [f64; 3] {
     quieten_satkit();
     let turned = frametransform::qteme2gcrf(&time) * Vector3::from_slice(&position_km);
+    [turned[0], turned[1], turned[2]]
+}
+
+/// Turns a position from the equinox of the date, as [`earth_angle`] counts, to the frame of
+/// J2000.
+#[must_use]
+pub fn of_date_to_j2000(time: Instant, position: [f64; 3]) -> [f64; 3] {
+    turned(frametransform::qmod2gcrf(&time), position)
+}
+
+/// Turns a position from the frame of J2000 to the equinox of the date.
+pub(crate) fn j2000_to_of_date(time: Instant, position: [f64; 3]) -> [f64; 3] {
+    turned(frametransform::qmod2gcrf(&time).conjugate(), position)
+}
+
+/// The direction in which an observer on the Earth has an object that circles the Earth, from
+/// the direction that a plate solution against the stars gives. Both are of length 1.
+///
+/// The speed of the Earth round the Sun moves a star about 20 arcseconds from its catalogue
+/// place. It does not move an object that goes round the Sun with the Earth, but a plate
+/// solution puts the object among the catalogue places of the stars.
+pub(crate) fn from_plate_solution(direction: [f64; 3], time: Instant) -> [f64; 3] {
+    // The Earth moves the other way to how the Sun seems to move.
+    let half_day = Duration::from_seconds(43_200.0);
+    let [before, after] = [time - half_day, time + half_day].map(|at| lpephem::sun::pos_gcrf(&at));
+    let speed_of_light_m_per_day = SPEED_OF_LIGHT_KM_S * 1_000.0 * 86_400.0;
+    let seen = [0, 1, 2]
+        .map(|axis| direction[axis] - (after[axis] - before[axis]) / speed_of_light_m_per_day);
+    let length = seen[0].hypot(seen[1]).hypot(seen[2]);
+    seen.map(|part| part / length)
+}
+
+fn turned(turn: Quaternion, position: [f64; 3]) -> [f64; 3] {
+    let turned = turn * Vector3::from_slice(&position);
     [turned[0], turned[1], turned[2]]
 }
 
@@ -209,6 +244,61 @@ mod tests {
         assert!(apart < 1.0 / 60.0 && apart > 0.001, "{apart}");
         // And the turn itself is some tenths of a degree.
         assert!(angle_deg(turned.map(|part| part / 42_164.0), [1.0, 0.0, 0.0]) > 0.3);
+    }
+
+    /// A time in UTC.
+    fn at(year: i32, month: i32, day: i32, hour: i32, minute: i32) -> Instant {
+        Instant::from_datetime(year, month, day, hour, minute, 0.0).unwrap()
+    }
+
+    // The answers are those of astropy, from its FK5 frame of the equinox of the date.
+    #[rstest]
+    #[case::at_the_equinox(0.0, 0.0, 359.615_617, -0.167_004)]
+    #[case::away_from_it(90.0, 30.0, 89.519_200, 29.999_301)]
+    fn turns_from_the_equinox_of_the_date_to_j2000(
+        #[case] ra: f64,
+        #[case] dec: f64,
+        #[case] ra_j2000: f64,
+        #[case] dec_j2000: f64,
+    ) {
+        let time = at(2030, 1, 1, 0, 0);
+
+        let turned = of_date_to_j2000(time, direction(ra, dec));
+
+        let apart = angle_deg(turned, direction(ra_j2000, dec_j2000));
+        assert!(apart < 1.0 / 3_600.0, "{apart}");
+    }
+
+    #[test]
+    fn turns_back_to_the_equinox_of_the_date() {
+        let time = at(2030, 1, 1, 0, 0);
+        let position = [1_000.0, 2_000.0, 3_000.0];
+
+        let there_and_back = j2000_to_of_date(time, of_date_to_j2000(time, position));
+
+        assert_near(there_and_back, position, 1e-6);
+    }
+
+    // The answers are those of astropy, from ICRS to the frame of the Earth (GCRS), which
+    // adds the aberration of about 20 arcseconds that a plate solution leaves out.
+    #[rstest]
+    #[case::march((2030, 3, 1, 6, 30), 0.0, 0.0, 359.995_069, -0.002_138)]
+    #[case::march_elsewhere((2030, 3, 1, 6, 30), 150.0, 2.0, 150.005_287, 1.997_886)]
+    #[case::september((2030, 9, 15, 18, 0), 150.0, 2.0, 149.995_200, 2.002_164)]
+    #[case::far_south((2029, 6, 21, 0, 0), 271.0, -60.0, 271.011_194, -59.999_876)]
+    fn takes_the_aberration_of_the_stars_into_account(
+        #[case] (year, month, day, hour, minute): (i32, i32, i32, i32, i32),
+        #[case] ra: f64,
+        #[case] dec: f64,
+        #[case] seen_ra: f64,
+        #[case] seen_dec: f64,
+    ) {
+        let time = at(year, month, day, hour, minute);
+
+        let seen = from_plate_solution(direction(ra, dec), time);
+
+        let apart = angle_deg(seen, direction(seen_ra, seen_dec));
+        assert!(apart < 0.2 / 3_600.0, "{}", apart * 3_600.0);
     }
 
     #[test]

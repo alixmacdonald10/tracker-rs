@@ -2,6 +2,7 @@
 
 mod analysis;
 mod candidates;
+mod orbit;
 mod sky;
 
 use std::{

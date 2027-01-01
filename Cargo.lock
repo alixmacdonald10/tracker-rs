@@ -5578,6 +5578,7 @@ dependencies = [
 name = "tracker-orbit"
 version = "0.1.0"
 dependencies = [
+ "nalgebra 0.35.0",
  "proptest",
  "rstest",
  "satkit",
