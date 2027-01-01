@@ -112,6 +112,36 @@ jobs:
       # Tests that need the local images are marked `ignore`, so they do not run here.
       - run: cargo test --locked --all-features
 
+  # A new version tag for each push to `main` that passes. `cliff.toml` gives the version.
+  tag:
+    if: github.event_name == 'push'
+    needs: [security, lint, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # One at a time, so that two pushes do not take the same version.
+    concurrency:
+      group: tag
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
+        with:
+          tool: git-cliff
+          fallback: none
+      - name: Tag this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Nothing to do when a tag holds this commit already, also a tag on a later one.
+          tags=$(git tag --contains HEAD --list 'v*')
+          if [ -n "$tags" ]; then exit 0; fi
+          version=$(git-cliff --bumped-version)
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$version" -f "sha=$GITHUB_SHA"
+
   build-macos:
     # Not on a PR, because a macOS job can wait a long time for a runner, or get none.
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'

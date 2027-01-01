@@ -358,22 +358,44 @@ cargo test
 
 ```mermaid
 flowchart LR
-    P["Pull request"] --> S["security"] & L["lint"] & T["test"]
-    M["Push to main,<br/>or a run by hand"] --> S & L & T & B["build-macos"]
-    W["Each Monday"] --> S
+    P["Pull request"] --> C["security, lint, test"]
+    M["Push to main,<br/>or a run by hand"] --> C & B["build-macos"]
+    W["Each Monday"] --> S["security alone"]
+    C -->|"a push to main,<br/>all pass"| G["tag"]
 ```
 
-The jobs run side by side.
+The checks run side by side.
 
 - **security**: no commit of any branch adds a telescope image, model or catalogue file, or a
   binary file such as a picture or an archive, even if a later commit deletes it. The one
   exception is a PNG screenshot in `docs/screenshots/`.
-  [gitleaks](https://github.com/gitleaks/gitleaks) finds no secret in the history. `cargo audit` finds no known vulnerability. `cargo deny` accepts the licence and the
-  source of each crate: `deny.toml` lists them. Each check runs when another one fails.
+  [gitleaks](https://github.com/gitleaks/gitleaks) finds no secret in the history. `cargo audit`
+  finds no known vulnerability. `cargo deny` accepts the licence and the source of each crate:
+  `deny.toml` lists them. Each check runs when another one fails.
 - **lint**: `cargo fmt` and `cargo clippy`, on Linux.
 - **test**: `cargo test`, on Linux. It builds with no optimisation, to be quick.
 - **build-macos**: a release build of the app. It does not open the window. A pull request does
   not run it, because a macOS job can wait a long time for a runner.
 
+`main` requires `security`, `lint` and `test`: a pull request cannot merge while one of them
+fails. An admin of the repository can override this, and can push directly.
+
 CI runs only after a push, and this repository is public. It cannot stop a file from becoming
 public.
+
+### Tags
+
+A push to `main` that passes the three checks gets a tag.
+[git-cliff](https://git-cliff.org) reads the commits since the last tag and gives the number, as
+[`cliff.toml`](../cliff.toml) sets. The first tag is `v0.1.0`.
+
+- A breaking change raises the middle number: `v0.1.4` becomes `v0.2.0`. Mark it with `!`, as in
+  `feat!: change the settings file`, or with a `BREAKING CHANGE:` footer.
+- Each other push raises the last number: `v0.1.4` becomes `v0.1.5`.
+- With a squash merge, put the `!` in the title of the pull request.
+- Do not use `[skip ci]`. Such a commit gets no tag until the next push, and its pull request has
+  no checks to pass.
+- This rule holds while the version starts with `0`. From `1.0.0`, `!` raises the first number
+  and `feat` the middle one. No push goes to `1.0.0` on its own.
+
+A tag does not change the version in `Cargo.toml`, and it builds no release files.
