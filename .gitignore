@@ -14,4 +14,15 @@
 *.tle
 # A download that was cut off.
 *.part
+# A compressed file or an archive can hold any of these.
+*.fz
+*.gz
+*.bz2
+*.xz
+*.zst
+*.z
+*.zip
+*.7z
+*.tar
+*.tgz
 .env*
