@@ -185,7 +185,7 @@ flowchart TD
     A["Expected place, length and angle<br/>from the motion"] --> B["Fit a blurred line there"]
     B --> C{"Does the line pass<br/>the tests below?"}
     C -->|yes| Y["Streak measured"]
-    C -->|no| D["On an image of 1,280 pixels or more,<br/>try places beside it"]
+    C -->|no| D["If the longer side is 1,280 pixels<br/>or more, try places beside it"]
     D --> E{"A line there that passes<br/>the same tests, about<br/>as long as expected?"}
     E -->|yes| Y
     E -->|no| Z["Nothing measured<br/>in this image"]
