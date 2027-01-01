@@ -55,12 +55,12 @@ struct Row {
 impl Tracker {
     fn shown_catalogue(&self) -> Option<&Catalogue> {
         match self.analyses.get(&self.shown.group) {
-            Some(Run::Done(_, catalogue)) => Some(catalogue),
+            Some(Run::Done(_, catalogue, _)) => Some(catalogue),
             _ => None,
         }
     }
 
-    fn shown_search(&self) -> Option<&Search> {
+    pub(super) fn shown_search(&self) -> Option<&Search> {
         match self.shown_catalogue()? {
             Catalogue::Found(Some(Identification::Searched(search))) => Some(search),
             _ => None,
@@ -108,7 +108,7 @@ impl Tracker {
     /// Searches the records for each analysis that was waiting for those of `day`.
     fn search_again(&mut self, day: Day, settings: &Settings, cx: &mut Context<Self>) {
         for (&group, run) in &mut self.analyses {
-            let Run::Done(analysis, catalogue) = run else {
+            let Run::Done(analysis, catalogue, _) = run else {
                 continue;
             };
             if !waits_for(catalogue, day) {
@@ -122,7 +122,7 @@ impl Tracker {
                 let made = made.await;
                 // An error here means that the window is closed, so there is nothing to show.
                 let _ = this.update(cx, |this, cx| {
-                    if let Some(Run::Done(_, catalogue)) = this.analyses.get_mut(&group) {
+                    if let Some(Run::Done(_, catalogue, _)) = this.analyses.get_mut(&group) {
                         *catalogue = Catalogue::Found(made);
                     }
                     cx.notify();
@@ -326,6 +326,7 @@ mod tests {
                 position_arcmin: 5.0,
                 motion_percent: 5.0,
             },
+            eccentricity: 0.01,
             candidates,
         })))
     }

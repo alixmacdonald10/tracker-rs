@@ -27,6 +27,9 @@ pub struct Settings {
     pub match_arcmin: f64,
     /// How much the motion of a match can differ, in percent: above 0 and no more than 100.
     pub match_percent: f64,
+    /// The app warns when the catalogue orbit of a match is more stretched than this: above 0
+    /// and no more than 1.
+    pub eccentricity: f64,
 }
 
 impl Default for Settings {
@@ -37,6 +40,7 @@ impl Default for Settings {
             catalogue: "../tracker-data/catalogue".into(),
             match_arcmin: 5.0,
             match_percent: 10.0,
+            eccentricity: 0.01,
         }
     }
 }
@@ -67,6 +71,7 @@ impl Settings {
             ("confidence", settings.confidence, 1.0),
             ("match_arcmin", settings.match_arcmin, NEAR_ARCMIN),
             ("match_percent", settings.match_percent, 100.0),
+            ("eccentricity", settings.eccentricity, 1.0),
         ] {
             // A value that is not a number fails this test too.
             if !(value > 0.0 && value <= most) {
@@ -163,6 +168,16 @@ mod tests {
                 motion_percent: 10.0
             }
         );
+        assert!((settings.eccentricity - 0.01).abs() < f64::EPSILON);
+    }
+
+    #[rstest]
+    #[case::small("eccentricity = 0.2", 0.2)]
+    #[case::the_most("eccentricity = 1", 1.0)]
+    fn the_eccentricity_that_warns_can_be_set(#[case] text: &str, #[case] eccentricity: f64) {
+        let settings = Folder::new(text).load().unwrap();
+
+        assert!((settings.eccentricity - eccentricity).abs() < f64::EPSILON);
     }
 
     #[test]
@@ -228,6 +243,9 @@ mod tests {
     #[case::distance_that_is_no_number("match_arcmin = nan")]
     #[case::no_motion("match_percent = 0")]
     #[case::too_much_motion("match_percent = 100.1")]
+    #[case::no_eccentricity("eccentricity = 0")]
+    #[case::too_stretched("eccentricity = 1.01")]
+    #[case::eccentricity_that_is_no_number("eccentricity = nan")]
     fn refuses_a_setting_that_is_not_valid(#[case] text: &str) {
         let result = Folder::new(text).load();
 

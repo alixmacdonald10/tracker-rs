@@ -4,18 +4,19 @@ use std::{cell::Cell, rc::Rc, time::Duration};
 
 use gpui::{
     AnyElement, Bounds, Context, Div, DragMoveEvent, Empty, MouseButton, MouseDownEvent, Pixels,
-    Point, ScrollEvent, Task, Window, canvas, div, fill, point, prelude::*, px, rgb, size,
+    Point, ScrollEvent, Task, Window, canvas, div, fill, point, prelude::*, px, relative, rgb,
+    size,
 };
-use tracker_session::{CircularOrbit, Instant, earth_angle};
+use tracker_session::{Instant, earth_angle};
 
 use super::{
     ImageTime, LINE, MUTED, PANEL, PlayPause, SELECTED, StepBack, StepForward, TEXT, Tracker,
-    TurnDown, TurnLeft, TurnRight, TurnUp, ZoomIn, ZoomOut, button, disabled_button,
+    TurnDown, TurnLeft, TurnRight, TurnUp, ZoomIn, ZoomOut, button, disabled_button, orbit::drawn,
 };
 use crate::{
     camera::Camera,
     coastlines::coastlines,
-    globe::{Globe, OrbitPath, globe},
+    globe::{Globe, globe},
     timeline::{Timeline, offset_label, utc_label},
 };
 
@@ -29,6 +30,8 @@ const KEY_ZOOM: f64 = 1.25;
 /// The zoom for each pixel of scroll, as a power of e.
 const ZOOM_PER_SCROLL_PX: f64 = 0.005;
 const THUMB_PX: f32 = 12.0;
+/// The most of its column that the words under the globe take. Longer text scrolls.
+const NOTES_SHARE: f32 = 0.4;
 
 /// A drag that started on the globe.
 struct TurnDrag;
@@ -152,27 +155,19 @@ impl Tracker {
 
     pub(super) fn globe_panel(&self, cx: &mut Context<Self>) -> Div {
         // With no group there is no time, and the Earth is drawn with no turn.
-        let (angle, orbit, note) = match self.epoch() {
+        let (angle, orbits, lines) = match self.epoch() {
             Some(epoch) => {
                 let time = epoch + seconds(self.sky.timeline.offset_s());
-                let matched = self.shown_match().and_then(|found| {
-                    let path = OrbitPath::catalogue(&found.orbit, epoch, time)?;
-                    let note = format!("Catalogue orbit of {}. No error bar.", found.name);
-                    Some((path, note))
-                });
-                let (path, note) = matched.unwrap_or_else(|| {
-                    let note = "Sample orbit, not from your images.".to_owned();
-                    (OrbitPath::of(&sample_orbit(epoch), time), note)
-                });
-                (earth_angle(time), Some(path), Some(note))
+                let (orbits, lines) = drawn(&self.known_orbit(), epoch, time);
+                (earth_angle(time), orbits, lines)
             }
-            None => (0.0, None, None),
+            None => (0.0, Vec::new(), Vec::new()),
         };
         let scene = Globe {
             camera: self.sky.camera,
             coastlines: self.sky.coastlines.clone(),
             earth_angle: angle,
-            orbit,
+            orbits,
         };
         let view = div()
             .id("globe")
@@ -215,7 +210,16 @@ impl Tracker {
                     .child("drag to turn, scroll to zoom"),
             )
             .child(view)
-            .children(note.map(|note| div().p_2().text_color(rgb(MUTED)).child(note)))
+            .child(
+                div()
+                    .id("orbit-notes")
+                    .flex_none()
+                    .max_h(relative(NOTES_SHARE))
+                    .overflow_y_scroll()
+                    .p_2()
+                    .text_color(rgb(MUTED))
+                    .children(lines.into_iter().map(|line| div().child(line))),
+            )
     }
 
     pub(super) fn time_bar(&self, cx: &mut Context<Self>) -> Div {
@@ -231,15 +235,12 @@ impl Tracker {
         };
         let offset = epoch.map(|_| offset_label(timeline.offset_s()));
         let time = epoch.map(|epoch| utc_label(epoch + seconds(timeline.offset_s())));
-        div()
+        let apart = epoch.and_then(|epoch| self.apart(epoch + seconds(timeline.offset_s())));
+        let bar = div()
             .flex()
-            .flex_none()
             .items_center()
             .gap_3()
             .p_2()
-            .bg(rgb(PANEL))
-            .border_t_1()
-            .border_color(rgb(LINE))
             .child(div().text_color(rgb(MUTED)).child("TIME"))
             // Fixed widths, so that the slider does not move when a label changes.
             .child(fixed_width(64.0).child(play))
@@ -247,7 +248,14 @@ impl Tracker {
             .child(self.slider(cx))
             .child(div().flex_none().text_color(rgb(MUTED)).child("+24h"))
             .child(fixed_width(70.0).children(offset))
-            .child(fixed_width(160.0).text_color(rgb(MUTED)).children(time))
+            .child(fixed_width(160.0).text_color(rgb(MUTED)).children(time));
+        div()
+            .flex_none()
+            .bg(rgb(PANEL))
+            .border_t_1()
+            .border_color(rgb(LINE))
+            .child(bar)
+            .children(apart.map(|words| div().px_2().pb_2().child(words)))
     }
 
     fn slider(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -285,18 +293,6 @@ impl Tracker {
                 .inset_0()
                 .size_full(),
             )
-    }
-}
-
-/// The made-up orbit that is drawn until there is a catalogue orbit or a fitted orbit. It is
-/// high and a little tilted, as the objects in the images are.
-fn sample_orbit(epoch: Instant) -> CircularOrbit {
-    CircularOrbit {
-        radius_km: 42_164.0,
-        tilt_deg: 10.0,
-        node_deg: 40.0,
-        angle_deg: 0.0,
-        epoch,
     }
 }
 

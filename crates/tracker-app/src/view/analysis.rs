@@ -3,7 +3,9 @@
 use std::{error::Error, path::Path};
 
 use gpui::{Context, Div, Task, div, prelude::*, rgb};
-use tracker_session::{Analysis, Measured, Settings, analyse, identify, images_used, place};
+use tracker_session::{
+    Analysis, Measured, OrbitFit, Settings, analyse, fit_orbits, identify, images_used, place,
+};
 
 use super::{
     MUTED, Picture, ToggleBox, ToggleCatalogue, ToggleStreak, Tracker, button,
@@ -23,7 +25,7 @@ pub(super) enum Run {
     Running {
         _task: Task<()>,
     },
-    Done(Analysis, Catalogue),
+    Done(Analysis, Catalogue, Vec<OrbitFit>),
     Failed(String),
 }
 
@@ -47,14 +49,17 @@ impl Tracker {
             let settings = load_settings()?;
             let analysis = analyse(&images, &settings).map_err(|cause| full_text(&cause))?;
             let found = identify(&analysis, &settings);
-            Ok::<_, String>((analysis, found))
+            let orbits = fit_orbits(&analysis);
+            Ok::<_, String>((analysis, found, orbits))
         });
         let task = cx.spawn(async move |this, cx| {
             let made = made.await;
             // An error here means that the window is closed, so there is nothing to show.
             let _ = this.update(cx, |this, cx| {
                 let run = match made {
-                    Ok((analysis, found)) => Run::Done(analysis, Catalogue::Found(found)),
+                    Ok((analysis, found, orbits)) => {
+                        Run::Done(analysis, Catalogue::Found(found), orbits)
+                    }
                     Err(why) => Run::Failed(why),
                 };
                 this.analyses.insert(group, run);
@@ -166,7 +171,7 @@ impl Tracker {
     /// The analysis of the shown group, when it is done.
     fn shown_analysis(&self) -> Option<&Analysis> {
         match self.analyses.get(&self.shown.group) {
-            Some(Run::Done(analysis, _)) => Some(analysis),
+            Some(Run::Done(analysis, ..)) => Some(analysis),
             _ => None,
         }
     }
@@ -227,7 +232,7 @@ fn status(count: usize, run: Option<&Run>, busy: Option<usize>) -> Vec<String> {
     let mut lines = match run {
         _ if count == 0 => return Vec::new(),
         Some(Run::Running { .. }) => return vec!["Analysing…".to_owned()],
-        Some(Run::Done(analysis, _)) => summary(analysis, count),
+        Some(Run::Done(analysis, ..)) => summary(analysis, count),
         Some(Run::Failed(why)) => vec![why.clone()],
         None if images_used(count).is_none() => vec!["Needs 3 images.".to_owned()],
         None => Vec::new(),
@@ -374,7 +379,11 @@ mod tests {
     fn run(kind: &str) -> Option<Run> {
         let images = [0, 1, 2].map(|index| image(index, true, true)).to_vec();
         match kind {
-            "done" => Some(Run::Done(Analysis { images }, Catalogue::Found(None))),
+            "done" => Some(Run::Done(
+                Analysis { images },
+                Catalogue::Found(None),
+                Vec::new(),
+            )),
             "failed" => Some(Run::Failed("why".to_owned())),
             "running" => Some(Run::Running {
                 _task: Task::ready(()),

@@ -57,6 +57,7 @@ When something goes wrong, the app says what:
   and say so.
 - **Fewer than 2 detections, or fewer than 2 streaks:** "no streak found".
 - **Several candidates:** list them all.
+- **No circle passes near the streaks:** "No orbit fits these streaks", and draw no orbit of ours.
 - **No match:** "unknown object", with our orbit only.
 - **No catalogue for that date:** offer to download it.
 - **A saved catalogue that cannot be used:** say which file, and offer to download it again.
@@ -153,22 +154,37 @@ All names and numbers are made up.
 
 ### Fit an orbit
 
-- Assume a circle. Solve for radius, tilt, node and position along the orbit.
-- Use many random starting points, and report every distinct solution.
+- Assume a circle. Solve for radius, tilt, node and position along the orbit, from each end of
+  each streak that is on its image. It needs 3 ends or more.
+- Start from each radius at which the first and the last end are as far apart as a circle of
+  that radius turns in the time between them. This takes the place of random starts: it finds
+  the same circles, and gives the same result on every run.
+- A short arc of a low orbit can fit 2 circles. List another circle only when it fits about as
+  well as the best one: its sum of squared misses, in expected errors, is at most 9.49 more.
+- The end of a streak is much less exact along the streak than across it. Expect 2 arcseconds
+  along and 0.5 across, and give each its weight. With one figure for both, the plus or minus
+  is too small. The figures were chosen after a run on the local images, so a test on those
+  images does not check them.
+- A circle that misses the ends by more than 30 arcseconds on average is no orbit.
 - Plate-solved positions are relative to the stars. Correct for annual aberration (about
   20 arcseconds) and for light travel time.
-- The stars are positions of J2000. `earth_angle` counts from the equinox of the date, so turn
-  the site position to J2000 (`satkit::frametransform::qmod2gcrf`) before the fit. Without
-  this, the site is about 27 km off.
+- Fit in the frame of the equinox of the date, which `earth_angle` counts from, so that the
+  globe draws the orbit as it is. Turn the ends and the site there from J2000
+  (`satkit::frametransform::qmod2gcrf`). Without this, the site is about 27 km off.
 - Measure the error as the full angle. The opposite direction must count as wrong, or the fit
   finds false orbits seen through the Earth.
-- Give the distance with a plus or minus figure. Scale the columns before you invert for it.
-  Without this, the figure can come out near zero.
+- Give the distance from the telescope at the first end, with a plus or minus of one standard
+  error. The expected errors count in full, and more when the circle misses by more than they
+  allow. On made-up orbits, twice the plus or minus holds the true distance about 95 times in
+  100 with the expected errors, and about 92 times with errors twice that.
 
 ### Compare and move through time
 
-- Draw the catalogue orbit, marked "no error bar", and the fitted orbit, however far you go.
-  The growing gap shows how good the fit is.
+- Draw the catalogue orbit as a solid line, marked "no error bar", and the fitted orbit as a
+  dashed line over it, however far you go. On most groups they lie on each other, so one solid
+  line would hide the other. A ring marks our object round the catalogue dot.
+- With both, say how far apart they look from the telescope at the time of the slider. The
+  growing gap shows how good the fit is.
 - For an unknown object, draw the fitted orbit alone, marked "rough, assumes a circle".
 - If the catalogue orbit is stretched (eccentricity above 0.01), still draw ours and warn that it
   assumes a circle. On made-up orbits the typical distance error was 5% at eccentricity 0.2 and
@@ -194,8 +210,7 @@ the app runs from, and it is optional:
 - eccentricity that triggers the warning (0.01)
 - where the model file is (`../tracker-data/model/thesis-streak.onnx`)
 
-The folder of the catalogue records (`../tracker-data/catalogue`) is a setting too. The app has
-all of these but the eccentricity now, which comes with its step.
+The folder of the catalogue records (`../tracker-data/catalogue`) is a setting too.
 
 ## Crates
 
@@ -223,7 +238,7 @@ These built together on macOS, and their numbers matched a Python reference:
 - `tract-onnx` `0.23`, with no default features, runs the model. It is pure Rust and needs no
   library of its own at run time. It replaces the earlier idea of `ort`, which is still a release
   candidate and by default downloads a built library when you compile.
-- `nalgebra` for the steps of the line fit, and `libm` for `erf`
+- `nalgebra` for the steps of the line fit and of the orbit fit, and `libm` for `erf`
 - `toml` and `serde` for the settings file
 - `ureq` for the download, and `secrecy` to keep the login out of debug text
 
@@ -315,6 +330,9 @@ training images allow you to publish.
   telescope software can name them in another way.
 - The reader does not read `TIMESYS`, `RADESYS` or `EQUINOX`. It takes times as UTC and
   positions as J2000.
-- The plus or minus covers pixel noise only, not clock or camera errors.
+- The plus or minus covers the expected error of the streak ends only, not clock or camera
+  errors.
+- Three images taken within a minute or two fix the distance only roughly, and less so for
+  faint streaks. The plus or minus says how roughly.
 - Satellites that are parked side by side can all be within the limits. The match is then the
   nearest, which can be the neighbour, and the app says how many are within the limits.

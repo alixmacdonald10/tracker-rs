@@ -1,14 +1,19 @@
 //! Time, coordinates, orbit fit and uncertainty. No file or network access.
 
+mod fit;
 mod frames;
 
 use std::f64::consts::TAU;
 
-pub use frames::{Sighting, angle_deg, direction, direction_to, site_km, teme_to_j2000};
+pub use fit::{OrbitFit, fit};
+pub use frames::{
+    Sighting, angle_deg, direction, direction_to, of_date_to_j2000, site_km, teme_to_j2000,
+};
 pub use satkit::{Duration, Instant};
 
 /// The equatorial radius of the Earth in km.
 pub const EARTH_RADIUS_KM: f64 = 6_378.137;
+const SPEED_OF_LIGHT_KM_S: f64 = 299_792.458;
 /// The gravitational parameter of the Earth in km³/s².
 const EARTH_MU: f64 = 398_600.441_8;
 /// The Modified Julian Date of noon on 1 January 2000.
@@ -18,8 +23,9 @@ const J2000_MJD: f64 = 51_544.5;
 pub const RING_STEPS: u32 = 1_440;
 
 /// A circular orbit around the Earth. Its positions are in the frame that does not turn with
-/// the Earth: x is at right ascension 0 and z is north.
-#[derive(Debug, Clone, Copy)]
+/// the Earth, from the equinox of the date as [`earth_angle`] counts: x is at that equinox and
+/// z is north.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CircularOrbit {
     pub radius_km: f64,
     /// The angle between the orbit and the equator.
@@ -35,9 +41,8 @@ impl CircularOrbit {
     /// The position in km at `time`.
     #[must_use]
     pub fn position_km(&self, time: Instant) -> [f64; 3] {
-        let radians_per_s = (EARTH_MU / self.radius_km.powi(3)).sqrt();
         let seconds = (time - self.epoch).as_seconds();
-        self.at(self.angle_deg.to_radians() + radians_per_s * seconds)
+        self.at(self.angle_deg.to_radians() + radians_per_s(self.radius_km) * seconds)
     }
 
     /// One turn of the orbit as points, from the position at `epoch` back to it.
@@ -61,6 +66,11 @@ impl CircularOrbit {
         ]
         .map(|part| part * self.radius_km)
     }
+}
+
+/// How far a circular orbit of this radius turns in a second.
+fn radians_per_s(radius_km: f64) -> f64 {
+    (EARTH_MU / radius_km.powi(3)).sqrt()
 }
 
 /// The angle in radians from the mean equinox of the date to longitude 0 at `time`.

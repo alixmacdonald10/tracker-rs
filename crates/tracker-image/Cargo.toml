@@ -9,7 +9,7 @@ license.workspace = true
 [dependencies]
 fitsrs = "0.4"
 libm = "0.2"
-nalgebra = "0.35"
+nalgebra.workspace = true
 satkit.workspace = true
 thiserror.workspace = true
 # `transformers` is for language models.
