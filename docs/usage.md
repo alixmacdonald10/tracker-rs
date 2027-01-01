@@ -343,11 +343,36 @@ uv run --locked --script tools/streak_reference.py ../tracker-data/prototype/orb
 
 Keep these answers out of git: they come from the real images.
 
-Before a pull request, run these. `cargo audit` needs `cargo install cargo-audit` once.
+Before a pull request, run these. `cargo audit` and `cargo deny` need
+`cargo install cargo-audit cargo-deny` once.
 
 ```bash
 cargo fmt
 cargo clippy --all-targets --all-features -- -D warnings
 cargo audit
+cargo deny check licenses sources
 cargo test
 ```
+
+### What CI checks
+
+```mermaid
+flowchart LR
+    P["Pull request"] --> S["security"] & L["lint"] & T["test"]
+    M["Push to main,<br/>or a run by hand"] --> S & L & T & B["build-macos"]
+    W["Each Monday"] --> S
+```
+
+The jobs run side by side.
+
+- **security**: no telescope image, model or catalogue file is committed, and no picture outside
+  `docs/screenshots/`. [gitleaks](https://github.com/gitleaks/gitleaks) finds no secret in the
+  history. `cargo audit` finds no known vulnerability. `cargo deny` accepts the licence and the
+  source of each crate: `deny.toml` lists them.
+- **lint**: `cargo fmt` and `cargo clippy`, on Linux.
+- **test**: `cargo test`, on Linux. It builds with no optimisation, to be quick.
+- **build-macos**: a release build of the app. It does not open the window. A pull request does
+  not run it, because a macOS job can wait a long time for a runner.
+
+CI runs only after a push, and this repository is public. It cannot stop a file from becoming
+public.
