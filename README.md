@@ -30,7 +30,8 @@ flowchart LR
 
 ## Before you try it
 
-- **macOS.** CI builds the code on Linux, but the window has never run there.
+- **macOS.** CI tests the code on Linux and builds the app on macOS. The window has never run on
+  Linux.
 - **Rust 1.101 or later.**
 - **The streak model.** It is not in this repository
   ([why](docs/adr/0002-the-thesis-model-finds-streaks.md)). Without it, the app opens and shows

@@ -73,7 +73,10 @@ jobs:
       - run: rustup default stable
       # First, because it needs no build.
       - run: cargo fmt --all --check
+      # PRs read the caches of `main` and save none, which keeps the caches under their limit.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --locked --all-targets --all-features -- -D warnings
 
   test:
@@ -89,11 +92,14 @@ jobs:
       - run: rustup toolchain install stable --profile minimal
       - run: rustup default stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # Tests that need the local images are marked `ignore`, so they do not run here.
       - run: cargo test --locked --all-features
 
   build-macos:
-    if: github.event_name != 'schedule'
+    # Not on a PR, because a macOS job can wait a long time for a runner, or get none.
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -103,4 +109,6 @@ jobs:
       - run: rustup toolchain install stable --profile minimal
       - run: rustup default stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo build --locked --release -p tracker-app
