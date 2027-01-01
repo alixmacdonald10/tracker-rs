@@ -85,19 +85,23 @@ mod tests {
     fn two_loads_at_once_load_once() {
         let folder = TempFolder::new();
         let path = file(&folder, "a.onnx");
-        let model = Model::default();
-        let start = Barrier::new(2);
-        let load = || {
-            start.wait();
-            model.load(&path).unwrap()
-        };
 
-        let (first, second) = thread::scope(|scope| {
-            let other = scope.spawn(load);
-            (load(), other.join().unwrap())
-        });
+        // One race can miss the fault when other tests run beside it, so run many.
+        for _ in 0..50 {
+            let model = Model::default();
+            let start = Barrier::new(2);
+            let load = || {
+                start.wait();
+                model.load(&path).unwrap()
+            };
 
-        assert!(Arc::ptr_eq(&first, &second));
+            let (first, second) = thread::scope(|scope| {
+                let other = scope.spawn(load);
+                (load(), other.join().unwrap())
+            });
+
+            assert!(Arc::ptr_eq(&first, &second));
+        }
     }
 
     #[test]
