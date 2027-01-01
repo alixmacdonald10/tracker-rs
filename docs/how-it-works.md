@@ -271,7 +271,7 @@ Each streak end gives two numbers (a direction), and the fit needs at least thre
 
 ```mermaid
 flowchart TD
-    A["Streak ends: direction, time, site"] --> B["Find each radius where a circle turns from<br/>the first measured end to the last one<br/>in the time between them"]
+    A["Streak ends: direction, time, site"] --> B["Find each radius with the<br/>right speed, from the first<br/>measured end to the last"]
     B --> C["From each one, adjust the circle until<br/>it misses the ends as little as possible"]
     C --> D{"Average miss<br/>30″ or less?"}
     D -->|no| X["Drop it"]
