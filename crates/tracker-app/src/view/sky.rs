@@ -36,6 +36,9 @@ const THUMB_PX: f32 = 12.0;
 const NOTES_SHARE: f32 = 0.4;
 /// The slide of the globe. It is damped enough that the globe does not go past its place.
 const SLIDE: SpringConfig = SpringConfig::new(600.0, 49.0, 1.0);
+/// More than the time bar needs, also when its words take three lines. The bar gets this part of
+/// the slide as its height.
+const TIME_BAR_ROOM_PX: f32 = 120.0;
 
 /// A drag that started on the globe.
 struct TurnDrag;
@@ -202,11 +205,7 @@ impl Tracker {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
-        let out = match self.sky.drawer {
-            Drawer::Unopened => return None,
-            Drawer::Open => 1.0,
-            Drawer::Hidden => 0.0,
-        };
+        let out = self.sky.drawer.out()?;
         // The panel keeps its full width as it slides, so that the globe moves and does not grow.
         let width = (window.viewport_size().width - px(SIDEBAR_WIDTH)) / 2.0;
         let panel = div()
@@ -215,9 +214,8 @@ impl Tracker {
             .w(width)
             .child(self.globe_panel(cx));
         let drawer = div().flex().flex_none().overflow_hidden().child(panel);
-        let slide = SpringAnimation::new(SLIDE).to(out).from(0.0);
         Some(
-            drawer.with_spring("globe-drawer", slide, move |drawer, shown| {
+            drawer.with_spring("globe-drawer", slide_to_out(out), move |drawer, shown| {
                 drawer.w(width * shown)
             }),
         )
@@ -292,11 +290,10 @@ impl Tracker {
             )
     }
 
-    /// The time bar drives only the globe, so it is out when the globe is. `None` when it is not.
-    pub(super) fn time_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
-        if self.sky.drawer != Drawer::Open {
-            return None;
-        }
+    /// The time bar drives only the globe, so it comes and goes with it. `None` until the globe
+    /// first opens.
+    pub(super) fn time_bar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let out = self.sky.drawer.out()?;
         let epoch = self.epoch();
         let timeline = self.sky.timeline;
         let play: AnyElement = if epoch.is_some() {
@@ -330,7 +327,13 @@ impl Tracker {
             .border_color(rgb(LINE))
             .child(bar)
             .children(apart.map(|words| div().px_2().pb_2().child(words)));
-        Some(panel)
+        // A bar that goes at once moves the globe while the globe is still in view.
+        let room = div().flex_none().overflow_hidden().child(panel);
+        Some(
+            room.with_spring("time-bar", slide_to_out(out), |room, shown| {
+                room.max_h(px(TIME_BAR_ROOM_PX * shown))
+            }),
+        )
     }
 
     fn slider(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -369,6 +372,11 @@ impl Tracker {
                 .size_full(),
             )
     }
+}
+
+/// The slide toward `out`. The first one starts from out of sight.
+fn slide_to_out(out: f32) -> SpringAnimation<f32> {
+    SpringAnimation::new(SLIDE).to(out).from(0.0)
 }
 
 /// A part of the time bar that is never cut into two lines: a taller bar moves the slider away

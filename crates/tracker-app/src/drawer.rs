@@ -10,6 +10,15 @@ pub enum Drawer {
 }
 
 impl Drawer {
+    /// How far out the globe is to be, from 0 to 1. `None` until it first opens.
+    pub fn out(self) -> Option<f32> {
+        match self {
+            Self::Unopened => None,
+            Self::Open => Some(1.0),
+            Self::Hidden => Some(0.0),
+        }
+    }
+
     /// Opens a globe that never opened, when there are streaks to show. One that you hid stays
     /// hidden.
     pub fn reveal(&mut self, streaks: usize) {
@@ -53,6 +62,14 @@ mod tests {
         drawer.reveal(streaks);
 
         assert_eq!(drawer, after);
+    }
+
+    #[rstest]
+    #[case::not_there(Drawer::Unopened, None)]
+    #[case::all_the_way(Drawer::Open, Some(1.0))]
+    #[case::away(Drawer::Hidden, Some(0.0))]
+    fn says_how_far_out_it_is(#[case] drawer: Drawer, #[case] out: Option<f32>) {
+        assert_eq!(drawer.out(), out);
     }
 
     #[rstest]
