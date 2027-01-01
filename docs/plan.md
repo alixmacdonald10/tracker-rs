@@ -286,6 +286,12 @@ training images allow you to publish.
 - Load all the images of a group when you choose the group, so that you can move between them
   with no wait. Now each image loads when you first show it. Load the shown image first, and limit
   how many the app holds: a large group of large images can need gigabytes of memory.
+- ensure orbits from space track are shown correctly (eliptical / circular)
+- sharpen UI
+- UI logo
+- Check the model is loaded once at start up
+- Bundle GEOJSON in the app
+- Add a startup splash screen
 
 ## Not doing
 
