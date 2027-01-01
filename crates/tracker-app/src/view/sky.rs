@@ -10,9 +10,12 @@ use gpui::{
 use tracker_session::{Analysis, Instant, earth_angle};
 
 use super::{
-    ImageTime, LINE, MUTED, PANEL, PlayPause, SELECTED, SIDEBAR_WIDTH, StepBack, StepForward, TEXT,
-    ToggleGlobe, Tracker, TurnDown, TurnLeft, TurnRight, TurnUp, ZoomIn, ZoomOut, button,
-    disabled_button, orbit::drawn,
+    ImageTime, PlayPause, SIDEBAR_WIDTH, StepBack, StepForward, ToggleGlobe, Tracker, TurnDown,
+    TurnLeft, TurnRight, TurnUp, ZoomIn, ZoomOut,
+    orbit::{Notes, drawn},
+    theme::{
+        LINE, MUTED, PANEL, RAISED, SECONDARY, TEXT, button, disabled_button, heading, swatch,
+    },
 };
 use crate::{
     camera::Camera,
@@ -34,6 +37,8 @@ const ZOOM_PER_SCROLL_PX: f64 = 0.005;
 const THUMB_PX: f32 = 12.0;
 /// The most of its column that the words under the globe take. Longer text scrolls.
 const NOTES_SHARE: f32 = 0.4;
+/// The height of one line of the words under the globe, and of the swatch beside it.
+const NOTE_LINE_PX: f32 = 20.0;
 /// The slide of the globe. It is damped enough that the globe does not go past its place.
 const SLIDE: SpringConfig = SpringConfig::new(600.0, 49.0, 1.0);
 /// More than the time bar needs, also when its words take three lines. The bar gets this part of
@@ -169,11 +174,7 @@ impl Tracker {
             Drawer::Hidden => "Show globe",
         };
         let press = cx.listener(|this, _, _, cx| this.toggle_globe(cx));
-        Some(
-            button("toggle-globe", label, false)
-                .flex_none()
-                .on_click(press),
-        )
+        Some(button("toggle-globe", label, "G", false).on_click(press))
     }
 
     /// Adds what the keys of the globe and the time do to `root`. While the globe is not out,
@@ -219,13 +220,13 @@ impl Tracker {
 
     fn globe_panel(&self, cx: &mut Context<Self>) -> Div {
         // With no group there is no time, and the Earth is drawn with no turn.
-        let (angle, orbits, lines) = match self.epoch() {
+        let (angle, orbits, notes) = match self.epoch() {
             Some(epoch) => {
                 let time = epoch + seconds(self.sky.timeline.offset_s());
-                let (orbits, lines) = drawn(&self.known_orbit(), epoch, time);
-                (earth_angle(time), orbits, lines)
+                let (orbits, notes) = drawn(&self.known_orbit(), epoch, time);
+                (earth_angle(time), orbits, notes)
             }
-            None => (0.0, Vec::new(), Vec::new()),
+            None => (0.0, Vec::new(), Notes::default()),
         };
         let scene = Globe {
             camera: self.sky.camera,
@@ -264,26 +265,9 @@ impl Tracker {
             .min_w_0()
             .border_l_1()
             .border_color(rgb(LINE))
-            .child(
-                div()
-                    .flex()
-                    .justify_between()
-                    .p_2()
-                    .text_color(rgb(MUTED))
-                    .child("GLOBE")
-                    .child("drag to turn, scroll to zoom"),
-            )
+            .child(heading("Globe").child("Drag to turn, scroll to zoom"))
             .child(view)
-            .child(
-                div()
-                    .id("orbit-notes")
-                    .flex_none()
-                    .max_h(relative(NOTES_SHARE))
-                    .overflow_y_scroll()
-                    .p_2()
-                    .text_color(rgb(MUTED))
-                    .children(lines.into_iter().map(|line| div().child(line))),
-            )
+            .child(notes_panel(notes))
     }
 
     /// The time bar drives only the globe, so it comes and goes with it. `None` until the globe
@@ -294,35 +278,50 @@ impl Tracker {
         let timeline = self.sky.timeline;
         let play: AnyElement = if epoch.is_some() {
             let label = if timeline.playing() { "Pause" } else { "Play" };
-            button("play", label, false)
+            button("play", label, "Space", false)
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_play(cx)))
                 .into_any_element()
         } else {
-            disabled_button("Play").into_any_element()
+            disabled_button("Play", "Space").into_any_element()
         };
         let offset = epoch.map(|_| offset_label(timeline.offset_s()));
         let time = epoch.map(|epoch| utc_label(epoch + seconds(timeline.offset_s())));
         let apart = epoch.and_then(|epoch| self.apart(epoch + seconds(timeline.offset_s())));
+        let end = |words: &'static str| {
+            div()
+                .flex_none()
+                .text_xs()
+                .text_color(rgb(MUTED))
+                .child(words)
+        };
         let bar = div()
             .flex()
             .items_center()
             .gap_3()
-            .p_2()
-            .child(div().text_color(rgb(MUTED)).child("TIME"))
+            .h(px(44.0))
+            .px_3()
+            .child(end("Time"))
             // Fixed widths, so that the slider does not move when a label changes.
-            .child(fixed_width(64.0).child(play))
-            .child(div().flex_none().text_color(rgb(MUTED)).child("-24h"))
+            .child(fixed_width(112.0).child(play))
+            .child(end("-24h"))
             .child(self.slider(cx))
-            .child(div().flex_none().text_color(rgb(MUTED)).child("+24h"))
-            .child(fixed_width(70.0).children(offset))
-            .child(fixed_width(160.0).text_color(rgb(MUTED)).children(time));
+            .child(end("+24h"))
+            .child(fixed_width(64.0).children(offset))
+            .child(fixed_width(168.0).text_color(rgb(SECONDARY)).children(time));
         let panel = div()
             .flex_none()
             .bg(rgb(PANEL))
             .border_t_1()
             .border_color(rgb(LINE))
             .child(bar)
-            .children(apart.map(|words| div().px_2().pb_2().child(words)));
+            .children(apart.map(|words| {
+                div()
+                    .px_3()
+                    .pb_2()
+                    .text_xs()
+                    .text_color(rgb(SECONDARY))
+                    .child(words)
+            }));
         // A bar that goes at once moves the globe while the globe is still in view.
         let room = div().flex_none().overflow_hidden().child(panel);
         Some(
@@ -370,6 +369,58 @@ impl Tracker {
     }
 }
 
+/// The words under the globe: a line for each orbit, its size in large figures, and what to
+/// know about them.
+fn notes_panel(notes: Notes) -> Stateful<Div> {
+    let legend = notes.legend.into_iter().map(|(mark, words)| {
+        div()
+            .flex()
+            .items_start()
+            .gap_2()
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .h(px(NOTE_LINE_PX))
+                    .child(swatch(mark, true)),
+            )
+            .child(div().flex_1().min_w_0().child(words))
+    });
+    let figure = |name: &'static str, value: String| {
+        div()
+            .child(div().text_xs().text_color(rgb(MUTED)).child(name))
+            .child(div().text_lg().child(value))
+    };
+    let figures = notes.figures.map(|(distance, tilt)| {
+        div()
+            .flex()
+            .flex_wrap()
+            .gap_x_8()
+            .gap_y_2()
+            .py_1()
+            .child(figure(
+                "Distance from the telescope at the images",
+                distance,
+            ))
+            .child(figure("Tilt", tilt))
+    });
+    let lines = notes
+        .lines
+        .into_iter()
+        .map(|line| div().text_xs().text_color(rgb(SECONDARY)).child(line));
+    div()
+        .id("orbit-notes")
+        .flex_none()
+        .max_h(relative(NOTES_SHARE))
+        .overflow_y_scroll()
+        .px_3()
+        .py_2()
+        .line_height(px(NOTE_LINE_PX))
+        .children(legend)
+        .children(figures)
+        .children(lines)
+}
+
 /// The slide toward `out`. The first one starts from out of sight.
 fn slide_to_out(out: f32) -> SpringAnimation<f32> {
     SpringAnimation::new(SLIDE).to(out).from(0.0)
@@ -393,7 +444,7 @@ fn paint_slider(bounds: Bounds<Pixels>, thumb: Option<f32>, window: &mut Window)
         point(bounds.left(), middle.y - px(2.0)),
         size(bounds.size.width, px(4.0)),
     );
-    window.paint_quad(fill(line, rgb(SELECTED)).corner_radii(px(2.0)));
+    window.paint_quad(fill(line, rgb(RAISED)).corner_radii(px(2.0)));
     let mark = Bounds::new(
         point(middle.x - px(1.0), middle.y - px(6.0)),
         size(px(2.0), px(12.0)),

@@ -4,6 +4,7 @@ mod analysis;
 mod candidates;
 mod orbit;
 mod sky;
+mod theme;
 
 use std::{
     collections::HashMap,
@@ -12,8 +13,8 @@ use std::{
 };
 
 use gpui::{
-    AnyElement, Context, Div, ElementId, FocusHandle, ObjectFit, PathPromptOptions, RenderImage,
-    ScrollHandle, SharedString, Stateful, Task, Window, actions, div, img, prelude::*, px, rgb,
+    AnyElement, Context, Div, FocusHandle, ObjectFit, PathPromptOptions, RenderImage, ScrollHandle,
+    SharedString, Stateful, Task, Window, actions, div, img, prelude::*, px, rgb,
 };
 use image::Frame;
 use tracker_session::{
@@ -24,8 +25,12 @@ use self::{
     analysis::{Run, full_text, load_model_early},
     candidates::Download,
     sky::Sky,
+    theme::{
+        BACKGROUND, LINE, MUTED, PANEL, SECONDARY, TEXT, button, heading, selectable, tab,
+        tabular_figures,
+    },
 };
-use crate::picture::picture;
+use crate::{picture::picture, timeline::image_label};
 
 actions!(
     tracker,
@@ -61,18 +66,11 @@ const NO_SKY: &str = "no sky coordinates in the header (plate-solve the image fi
 const NO_MATRIX: &str = "the header has no CD matrix, the only form of plate solution that is read";
 /// The width of the list of groups.
 const SIDEBAR_WIDTH: f32 = 180.0;
-/// About three rows of image tabs. More rows scroll, so that the picture keeps its space.
+/// Three whole rows of image tabs, with the gaps between them. More rows scroll, so that the
+/// picture keeps its space.
 const TABS_MAX_HEIGHT: f32 = 92.0;
 /// The least width for the name of the file under the picture.
-const FILE_NAME_WIDTH: f32 = 180.0;
-
-const BACKGROUND: u32 = 0x0010_1418;
-const PANEL: u32 = 0x0018_1e24;
-const LINE: u32 = 0x002c_353e;
-const HOVER: u32 = 0x0023_2b33;
-const SELECTED: u32 = 0x002d_4a66;
-const TEXT: u32 = 0x00d7_dde3;
-const MUTED: u32 = 0x007c_8894;
+const FILE_NAME_WIDTH: f32 = 160.0;
 
 enum State {
     Empty,
@@ -299,18 +297,20 @@ impl Tracker {
         };
         div()
             .flex()
+            .flex_none()
             .items_center()
             .gap_3()
-            .p_2()
+            .h(px(48.0))
+            .px_3()
             .bg(rgb(PANEL))
             .border_b_1()
             .border_color(rgb(LINE))
-            .child("TRACKER")
+            .child("Tracker")
             .child(
-                button("open", "Open folder", false)
+                button("open", "Open folder", "⌘O", false)
                     .on_click(cx.listener(|_, _, window, cx| Self::choose_folder(window, cx))),
             )
-            .child(path_text(folder).flex_1().text_color(rgb(MUTED)))
+            .child(path_text(folder).flex_1().text_xs().text_color(rgb(MUTED)))
             .children(self.globe_button(cx))
     }
 
@@ -318,8 +318,17 @@ impl Tracker {
         let rows = self.groups().iter().enumerate().map(|(index, group)| {
             let count = group.len();
             let plural = if count == 1 { "" } else { "s" };
-            let row = div().id(("group", index)).px_2().py_1();
-            selectable(row, index == self.shown.group)
+            let selected = index == self.shown.group;
+            let row = div()
+                .id(("group", index))
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_between()
+                .h(px(32.0))
+                .px_2()
+                .rounded_md();
+            selectable(row, selected)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     let shown = Shown {
                         group: index,
@@ -327,10 +336,11 @@ impl Tracker {
                     };
                     this.show(shown, window, cx);
                 }))
-                .child(format!("group {}", index + 1))
+                .child(format!("Group {}", index + 1))
                 .child(
                     div()
-                        .text_color(rgb(MUTED))
+                        .text_xs()
+                        .text_color(rgb(if selected { SECONDARY } else { MUTED }))
                         .child(format!("{count} image{plural}")),
                 )
         });
@@ -342,12 +352,16 @@ impl Tracker {
             .bg(rgb(PANEL))
             .border_r_1()
             .border_color(rgb(LINE))
-            .child(div().p_2().text_color(rgb(MUTED)).child("GROUPS"))
+            .child(heading("Groups"))
             .child(
                 div()
                     .id("groups")
+                    .flex()
+                    .flex_col()
                     .flex_1()
                     .min_h_0()
+                    .gap(px(2.0))
+                    .px_1()
                     .overflow_y_scroll()
                     .track_scroll(&self.group_list)
                     .children(rows),
@@ -357,7 +371,7 @@ impl Tracker {
 
     fn image_panel(&self, root: &Path, cx: &mut Context<Self>) -> Div {
         let tabs = (0..self.shown_group().len()).map(|index| {
-            button(
+            tab(
                 ("image", index),
                 (index + 1).to_string(),
                 index == self.shown.image,
@@ -392,9 +406,19 @@ impl Tracker {
                 div()
                     .flex()
                     .flex_none()
-                    .gap_1()
-                    .p_2()
-                    .child(div().pr_2().py_1().text_color(rgb(MUTED)).child("IMAGE"))
+                    .items_start()
+                    .gap_2()
+                    .px_3()
+                    .py_2()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .h(px(28.0))
+                            .text_xs()
+                            .text_color(rgb(MUTED))
+                            .child("Image"),
+                    )
                     .child(
                         div()
                             .id("tabs")
@@ -414,7 +438,7 @@ impl Tracker {
                     .relative()
                     .flex_1()
                     .min_h_0()
-                    .mx_2()
+                    .mx_3()
                     .child(picture)
                     .children(self.marks()),
             )
@@ -422,20 +446,26 @@ impl Tracker {
             .child(
                 div()
                     .flex()
+                    .flex_none()
                     // In a narrow window the file name goes on its own line.
                     .flex_wrap()
-                    .gap_3()
-                    .p_2()
+                    .gap_x_4()
+                    .px_3()
+                    .pb_2()
+                    .text_xs()
                     .text_color(rgb(MUTED))
+                    .children(file.map(|file| div().flex_none().child(image_label(file.start))))
                     .children(file.map(|file| {
                         div()
                             .flex_none()
-                            .child(format!("{}   {} s exposure", file.start, file.exposure_s))
+                            .child(format!("{} s exposure", file.exposure_s))
                     }))
-                    .children(
-                        self.not_used()
-                            .then(|| div().flex_none().child("not used in the analysis")),
-                    )
+                    .children(self.not_used().then(|| {
+                        div()
+                            .flex_none()
+                            .text_color(rgb(SECONDARY))
+                            .child("Not used in the analysis")
+                    }))
                     .children(file.map(|file| {
                         path_text(name_in(root, &file.path))
                             .flex_1()
@@ -444,12 +474,12 @@ impl Tracker {
             )
     }
 
-    fn main_panel(&self, cx: &mut Context<Self>) -> Div {
+    fn main_panel(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let panel = div().flex().flex_col().flex_1().min_w_0();
         let (root, folder) = match &self.state {
-            State::Empty => return panel.child(message("Open a folder of FITS images.")),
+            State::Empty => return panel.child(invitation("Open a folder of FITS images", cx)),
             State::Reading => return panel.child(message("Reading the folder…")),
-            State::Failed(why) => return panel.child(message(why.clone())),
+            State::Failed(why) => return panel.child(invitation(why.clone(), cx)),
             State::Open(root, folder) => (root, folder),
         };
         let images = if !folder.groups.is_empty() {
@@ -457,20 +487,19 @@ impl Tracker {
         } else if folder.unreadable.is_empty() {
             div()
                 .flex_1()
-                .child(message("No .fit, .fits or .fts files in this folder."))
+                .child(message("No .fit, .fits or .fts files in this folder"))
         } else {
-            div().flex_1().child(message("No image could be read."))
+            div().flex_1().child(message("No image could be read"))
         };
         panel
             .child(images)
-            .children(self.candidates_panel(cx))
+            .children(self.candidates_panel(window, cx))
             .when(!folder.unreadable.is_empty(), |panel| {
                 panel.child(not_read(root, &folder.unreadable))
             })
     }
 }
 
-// TODO: sharpen the UI.
 impl Render for Tracker {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sky_actions(div(), cx)
@@ -502,6 +531,7 @@ impl Render for Tracker {
             .bg(rgb(BACKGROUND))
             .text_color(rgb(TEXT))
             .text_sm()
+            .font_features(tabular_figures())
             .child(self.toolbar(cx))
             .child(
                 div()
@@ -509,48 +539,11 @@ impl Render for Tracker {
                     .flex_1()
                     .min_h_0()
                     .child(self.sidebar(cx))
-                    .child(self.main_panel(cx))
+                    .child(self.main_panel(window, cx))
                     .children(self.globe_drawer(window, cx)),
             )
             .children(self.time_bar(cx))
     }
-}
-
-fn button(
-    id: impl Into<ElementId>,
-    label: impl Into<SharedString>,
-    selected: bool,
-) -> Stateful<Div> {
-    let button = div()
-        .id(id)
-        .px_2()
-        .py_1()
-        .rounded_md()
-        .border_1()
-        .border_color(rgb(LINE));
-    selectable(button, selected).child(label.into())
-}
-
-/// A button that does nothing now.
-fn disabled_button(label: &'static str) -> Div {
-    div()
-        .px_2()
-        .py_1()
-        .rounded_md()
-        .border_1()
-        .border_color(rgb(LINE))
-        .text_color(rgb(MUTED))
-        .child(label)
-}
-
-/// Colours `element` as selected, or else gives it a hover colour. A selected element has no
-/// hover colour, because that would replace the colour of the selection.
-fn selectable(element: Stateful<Div>, selected: bool) -> Stateful<Div> {
-    element.cursor_pointer().when_else(
-        selected,
-        |element| element.bg(rgb(SELECTED)),
-        |element| element.hover(|style| style.bg(rgb(HOVER))),
-    )
 }
 
 /// A line of text in the middle of the space it is given.
@@ -564,6 +557,23 @@ fn message(text: impl Into<SharedString>) -> AnyElement {
         .text_color(rgb(MUTED))
         .child(text.into())
         .into_any_element()
+}
+
+/// What there is to say when no folder is open, with the button that opens one.
+fn invitation(text: impl Into<SharedString>, cx: &mut Context<Tracker>) -> Div {
+    let press = button("open-here", "Open folder", "⌘O", true)
+        .on_click(cx.listener(|_, _, window, cx| Tracker::choose_folder(window, cx)));
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap_4()
+        .p_4()
+        .text_center()
+        .child(text.into())
+        .child(press)
 }
 
 /// The files and folders that are not read, each with the reason.
@@ -581,14 +591,16 @@ fn not_read(root: &Path, unreadable: &[Unreadable]) -> Stateful<Div> {
         .flex_none()
         .max_h(px(120.0))
         .overflow_y_scroll()
-        .p_2()
+        .px_3()
+        .py_2()
         .bg(rgb(PANEL))
         .border_t_1()
         .border_color(rgb(LINE))
         .child(
             div()
+                .text_xs()
                 .text_color(rgb(MUTED))
-                .child(format!("NOT READ: {}", unreadable.len())),
+                .child(format!("Not read: {}", unreadable.len())),
         )
         .children(rows)
 }

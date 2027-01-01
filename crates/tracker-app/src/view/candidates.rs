@@ -1,17 +1,25 @@
 //! The candidates of the shown group, and the download of the catalogue records.
 
-use gpui::{Context, Div, Stateful, Task, div, prelude::*, px, relative, rgb};
+use gpui::{Context, Div, Stateful, Task, Window, div, prelude::*, px, relative, rgb};
 use tracker_session::{Candidate, Day, Identification, Login, Search, Settings, download};
 
 use super::{
-    LINE, MUTED, Tracker,
+    Tracker,
     analysis::{Run, full_text, load_settings},
-    button, disabled_button,
+    theme::{LINE, MUTED, Mark, SECONDARY, button, disabled_button, swatch},
 };
 
 /// The most of the column that the panel takes, so that the picture keeps its space in a window
-/// of any height. A longer list scrolls.
-const MAX_SHARE: f32 = 0.3;
+/// of any height. Only a long message reaches it, and then the panel scrolls.
+const MAX_SHARE: f32 = 0.45;
+/// A window lower than this shows fewer rows, so that the picture keeps its room.
+const LOW_WINDOW: f32 = 700.0;
+const ROW_HEIGHT: f32 = 24.0;
+const NUMBER_WIDTH: f32 = 52.0;
+const OFFSET_WIDTH: f32 = 48.0;
+const MOTION_WIDTH: f32 = 52.0;
+/// A wider table puts the figures too far from their names.
+const TABLE_MAX_WIDTH: f32 = 560.0;
 
 /// What the catalogue says about the streaks of an analysis.
 pub(super) enum Catalogue {
@@ -35,6 +43,8 @@ pub(super) struct Download {
 /// What the panel shows.
 #[derive(Debug, PartialEq)]
 struct Panel {
+    /// The answer: the name of the match, or that there is none.
+    headline: Option<String>,
     lines: Vec<String>,
     rows: Vec<Row>,
     /// The day that the button downloads, and whether it can be pressed now.
@@ -136,17 +146,58 @@ impl Tracker {
 
     /// The panel under the picture, when the shown group has something to say about the
     /// catalogue.
-    pub(super) fn candidates_panel(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+    pub(super) fn candidates_panel(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
         let panel = panel(self.shown_catalogue()?, &self.download)?;
         let press = panel.download.map(|(_, ready)| {
             let press = if ready {
-                button("download", "Download catalogue", false)
+                button("download", "Download catalogue", "D", true)
                     .on_click(cx.listener(|this, _, _, cx| this.start_download(cx)))
                     .into_any_element()
             } else {
-                disabled_button("Download catalogue").into_any_element()
+                disabled_button("Download catalogue", "D").into_any_element()
             };
-            div().flex().pt_1().child(press)
+            div().flex().pt_2().child(press)
+        });
+        let height = list_height(window.viewport_size().height.into());
+        let name = name_column(panel.rows.len(), height);
+        let table = (!panel.rows.is_empty()).then(|| {
+            let names = columns(
+                div(),
+                div().child(name),
+                ["Number", "Offset", "Motion"].map(str::to_owned),
+            );
+            let list = div()
+                .id("rows")
+                .max_h(px(height))
+                .overflow_y_scroll()
+                .children(panel.rows.into_iter().map(row));
+            div()
+                .flex()
+                .flex_col()
+                .max_w(px(TABLE_MAX_WIDTH))
+                .pt_1()
+                .child(names.text_xs().text_color(rgb(MUTED)))
+                .child(list)
+        });
+        let mut lines = panel
+            .lines
+            .into_iter()
+            .map(|line| div().text_xs().text_color(rgb(SECONDARY)).child(line));
+        // The first line says where the answer is from. It goes beside it where there is room.
+        let answer = panel.headline.map(|words| {
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_x_4()
+                .max_w(px(TABLE_MAX_WIDTH))
+                .child(div().text_lg().child(words))
+                .children(lines.next())
         });
         Some(
             div()
@@ -154,14 +205,15 @@ impl Tracker {
                 .flex_none()
                 .max_h(relative(MAX_SHARE))
                 .overflow_y_scroll()
-                .p_2()
+                .px_3()
+                .py_2()
                 .border_t_1()
                 .border_color(rgb(LINE))
-                .child(div().text_color(rgb(MUTED)).child("CANDIDATES"))
-                .children(panel.lines.into_iter().map(|line| div().child(line)))
-                .children(panel.rows.into_iter().map(row))
+                .children(answer)
+                .children(lines)
+                .children(table)
                 .children(press)
-                .children(panel.failure.map(|why| div().child(why))),
+                .children(panel.failure.map(|why| div().pt_2().child(why))),
         )
     }
 }
@@ -188,6 +240,7 @@ fn waits_for(catalogue: &Catalogue, day: Day) -> bool {
 /// What the panel shows, or `None` when it has nothing to say.
 fn panel(catalogue: &Catalogue, download: &Download) -> Option<Panel> {
     let mut shown = Panel {
+        headline: None,
         lines: Vec::new(),
         rows: Vec::new(),
         download: None,
@@ -197,7 +250,7 @@ fn panel(catalogue: &Catalogue, download: &Download) -> Option<Panel> {
         Catalogue::Searching { .. } => shown.lines.push("Searching the catalogue…".to_owned()),
         Catalogue::Found(None) => return None,
         Catalogue::Found(Some(Identification::NoCatalogue(day))) => {
-            shown.lines.push(format!("No catalogue for {day}."));
+            shown.lines.push(format!("No catalogue for {day}"));
             offer(&mut shown, *day, download);
         }
         Catalogue::Found(Some(Identification::BadCatalogue(day, error))) => {
@@ -230,22 +283,25 @@ fn offer(shown: &mut Panel, day: Day, download: &Download) {
 /// Adds what the records say about the streaks.
 fn list(shown: &mut Panel, search: &Search) {
     let matched = search.matched();
-    shown.lines.push(format!("Catalogue for {}.", search.day));
-    shown.lines.push(match matched {
-        Some(found) => format!("Match: {} (#{}).", found.name, found.number),
-        None => "Unknown object.".to_owned(),
-    });
+    let (headline, how) = match matched {
+        Some(found) => (found.name.clone(), "Match"),
+        None => ("Unknown object".to_owned(), "No match"),
+    };
+    shown.headline = Some(headline);
+    shown
+        .lines
+        .push(format!("{how} in the catalogue of {}", search.day));
     let fit = search
         .candidates
         .iter()
         .filter(|candidate| candidate.within(search.limits))
         .count();
     if fit > 1 {
-        let several = format!("{fit} objects are within the limits. The match is the nearest.");
+        let several = format!("{fit} objects are within the limits, so the match is the nearest");
         shown.lines.push(several);
     }
     if search.candidates.is_empty() {
-        let none = "Nothing in the catalogue is near the streaks.";
+        let none = "Nothing in the catalogue is near the streaks";
         shown.lines.push(none.to_owned());
     }
     shown.rows = search
@@ -255,45 +311,70 @@ fn list(shown: &mut Panel, search: &Search) {
         .map(|(at, candidate)| Row {
             matched: at == 0 && matched.is_some(),
             name: candidate.name.clone(),
-            number: format!("#{}", candidate.number),
+            number: candidate.number.to_string(),
             position: format!("{:.1}′", candidate.position_arcmin),
             motion: if candidate.moves_as_seen(search.limits) {
-                "motion ok"
+                "agrees"
             } else {
-                "motion no"
+                "differs"
             },
         })
         .collect();
 }
 
-fn row(row: Row) -> Div {
+/// The height of the list of candidates in a window of height `window`: whole rows, so that no
+/// row shows cut in half. Five is as many as the search lists, unless more fit its limits.
+fn list_height(window: f32) -> f32 {
+    let rows = if window < LOW_WINDOW { 2.0 } else { 5.0 };
+    rows * ROW_HEIGHT
+}
+
+/// The name over the first column. The list draws no scrollbar, so it says when `count` rows do
+/// not fit in `height`.
+fn name_column(count: usize, height: f32) -> String {
+    #[allow(clippy::cast_precision_loss)] // A short list.
+    let cut = count as f32 * ROW_HEIGHT > height;
+    if cut {
+        format!("{count} candidates, scroll")
+    } else {
+        "Candidate".to_owned()
+    }
+}
+
+/// One line of the table of candidates: a mark, a name, and three narrow columns.
+fn columns(mark: Div, name: Div, [number, offset, motion]: [String; 3]) -> Div {
+    let narrow = |width: f32| div().flex_none().w(px(width));
     div()
         .flex()
+        .flex_none()
+        .items_center()
         .gap_2()
+        .h(px(ROW_HEIGHT))
+        .child(div().flex().flex_none().w(px(18.0)).child(mark))
         .child(
-            div()
-                .flex_none()
-                .w(px(10.0))
-                .child(if row.matched { ">" } else { "" }),
-        )
-        .child(
-            div()
-                .flex_1()
+            name.flex_1()
                 .min_w_0()
                 .overflow_hidden()
                 .whitespace_nowrap()
-                .text_ellipsis()
-                .child(row.name),
+                .text_ellipsis(),
         )
-        .child(div().flex_none().text_color(rgb(MUTED)).child(row.number))
-        .child(
-            div()
-                .flex_none()
-                .w(px(64.0))
-                .text_right()
-                .child(row.position),
-        )
-        .child(div().flex_none().w(px(72.0)).child(row.motion))
+        .child(narrow(NUMBER_WIDTH).text_right().child(number))
+        .child(narrow(OFFSET_WIDTH).text_right().child(offset))
+        .child(narrow(MOTION_WIDTH).child(motion))
+}
+
+/// A candidate. The match has the ring that marks its place on the picture.
+fn row(row: Row) -> Div {
+    let mark = if row.matched {
+        swatch(Mark::Place, true)
+    } else {
+        div()
+    };
+    columns(
+        mark,
+        div().child(row.name),
+        [row.number, row.position, row.motion.to_owned()],
+    )
 }
 
 #[cfg(test)]
@@ -346,7 +427,7 @@ mod tests {
         Row {
             matched,
             name: format!("MADE UP {number}"),
-            number: format!("#{number}"),
+            number: number.to_string(),
             position: position.to_owned(),
             motion,
         }
@@ -378,15 +459,13 @@ mod tests {
             candidate(4, 5.2, 9.0),
         ]));
 
-        assert_eq!(
-            shown.lines,
-            ["Catalogue for 2030-01-02.", "Match: MADE UP 3 (#3)."]
-        );
+        assert_eq!(shown.headline.as_deref(), Some("MADE UP 3"));
+        assert_eq!(shown.lines, ["Match in the catalogue of 2030-01-02"]);
         assert_eq!(
             shown.rows,
             [
-                row_of(true, 3, "0.5′", "motion ok"),
-                row_of(false, 4, "5.2′", "motion no"),
+                row_of(true, 3, "0.5′", "agrees"),
+                row_of(false, 4, "5.2′", "differs"),
             ]
         );
         assert_eq!(shown.download, None);
@@ -405,9 +484,8 @@ mod tests {
         assert_eq!(
             shown.lines,
             [
-                "Catalogue for 2030-01-02.",
-                "Match: MADE UP 3 (#3).",
-                "3 objects are within the limits. The match is the nearest."
+                "Match in the catalogue of 2030-01-02",
+                "3 objects are within the limits, so the match is the nearest"
             ]
         );
     }
@@ -416,11 +494,9 @@ mod tests {
     fn calls_the_object_unknown_when_the_nearest_is_outside_the_limits() {
         let shown = shown(&searched(vec![candidate(4, 0.5, 9.0)]));
 
-        assert_eq!(
-            shown.lines,
-            ["Catalogue for 2030-01-02.", "Unknown object."]
-        );
-        assert_eq!(shown.rows, [row_of(false, 4, "0.5′", "motion no")]);
+        assert_eq!(shown.headline.as_deref(), Some("Unknown object"));
+        assert_eq!(shown.lines, ["No match in the catalogue of 2030-01-02"]);
+        assert_eq!(shown.rows, [row_of(false, 4, "0.5′", "differs")]);
     }
 
     #[test]
@@ -430,9 +506,8 @@ mod tests {
         assert_eq!(
             shown.lines,
             [
-                "Catalogue for 2030-01-02.",
-                "Unknown object.",
-                "Nothing in the catalogue is near the streaks."
+                "No match in the catalogue of 2030-01-02",
+                "Nothing in the catalogue is near the streaks"
             ]
         );
     }
@@ -441,7 +516,8 @@ mod tests {
     fn offers_to_download_records_that_are_missing() {
         let shown = shown(&missing());
 
-        assert_eq!(shown.lines, ["No catalogue for 2030-01-02."]);
+        assert_eq!(shown.headline, None);
+        assert_eq!(shown.lines, ["No catalogue for 2030-01-02"]);
         assert_eq!(shown.download, Some((day(2), true)));
         assert_eq!(shown.rows, []);
     }
@@ -491,5 +567,28 @@ mod tests {
         #[case] again: bool,
     ) {
         assert_eq!(waits_for(&catalogue, day(date)), again);
+    }
+
+    #[rstest]
+    #[case::default_window(800.0, 5.0)]
+    #[case::just_high_enough(700.0, 5.0)]
+    #[case::just_too_low(699.0, 2.0)]
+    #[case::small_window(600.0, 2.0)]
+    #[case::large_window(1600.0, 5.0)]
+    fn the_list_is_a_whole_number_of_rows_high(#[case] window: f32, #[case] rows: f32) {
+        assert!((list_height(window) - rows * ROW_HEIGHT).abs() < 0.01);
+    }
+
+    #[rstest]
+    #[case::all_in_view(5, 800.0, "Candidate")]
+    #[case::one_too_many(6, 800.0, "6 candidates, scroll")]
+    #[case::low_window_all_in_view(2, 600.0, "Candidate")]
+    #[case::low_window_cut(3, 600.0, "3 candidates, scroll")]
+    fn the_list_says_when_rows_are_out_of_view(
+        #[case] count: usize,
+        #[case] window: f32,
+        #[case] name: &str,
+    ) {
+        assert_eq!(name_column(count, list_height(window)), name);
     }
 }

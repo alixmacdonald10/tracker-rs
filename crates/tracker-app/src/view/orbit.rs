@@ -2,7 +2,7 @@
 
 use tracker_session::{ALONG_ARCSEC, Candidate, Instant, OrbitFit, Search, apart_deg};
 
-use super::{Tracker, analysis::Run};
+use super::{Tracker, analysis::Run, theme::Mark};
 use crate::globe::OrbitPath;
 
 /// What is known about the orbit of the object of the shown group.
@@ -17,6 +17,16 @@ pub(super) struct Known<'a> {
     fitted: Option<&'a [OrbitFit]>,
     /// The number of images whose streaks our orbits are fitted to.
     images: usize,
+}
+
+/// What the window says about the orbits, under the globe.
+#[derive(Debug, Default, PartialEq)]
+pub(super) struct Notes {
+    /// Each orbit that is drawn: its line, and what it is.
+    pub legend: Vec<(Mark, String)>,
+    /// The distance and the tilt of our best orbit.
+    pub figures: Option<(String, String)>,
+    pub lines: Vec<String>,
 }
 
 impl Tracker {
@@ -51,56 +61,54 @@ fn known<'a>(run: Option<&'a Run>, search: Option<&'a Search>) -> Known<'a> {
 
 /// The orbits that the globe draws at `time`, and the words under it. `epoch` is the time of
 /// the images.
-pub(super) fn drawn(known: &Known, epoch: Instant, time: Instant) -> (Vec<OrbitPath>, Vec<String>) {
+pub(super) fn drawn(known: &Known, epoch: Instant, time: Instant) -> (Vec<OrbitPath>, Notes) {
     let mut paths = Vec::new();
-    let mut lines = Vec::new();
+    let mut notes = Notes::default();
     if let Some(found) = known.matched
         && let Some(path) = OrbitPath::catalogue(&found.orbit, epoch, time)
     {
         paths.push(path);
-        lines.push(format!(
-            "Solid: catalogue orbit of {}. No error bar.",
-            found.name
-        ));
+        let words = format!("Catalogue orbit of {}, no error bar", found.name);
+        notes.legend.push((Mark::CatalogueOrbit, words));
     }
     let beside = !paths.is_empty();
     match known.fitted.map(<[_]>::split_first) {
         Some(Some((best, others))) => {
             paths.push(OrbitPath::fitted(&best.orbit, time));
-            let rough = if beside { "Assumes" } else { "Rough, assumes" };
+            let rough = if beside { "assumes" } else { "rough, assumes" };
             let images = known.images;
-            lines.push(format!(
-                "Dashed: our orbit from {images} images. {rough} a circle."
-            ));
-            let size = size_of(best);
-            lines.push(format!(
-                "Distance from the telescope at the images: {size}."
-            ));
-            lines.push(format!(
-                "The ± assumes streak ends good to {ALONG_ARCSEC}″."
-            ));
+            let words = format!("Our orbit from {images} images, {rough} a circle");
+            notes.legend.push((Mark::FittedOrbit, words));
+            notes.figures = Some((distance_of(best), tilt_of(best)));
+            let ends = format!("The ± assumes streak ends good to {ALONG_ARCSEC}″");
+            notes.lines.push(ends);
             if beside && known.stretched {
-                let warning = "The catalogue orbit is stretched, so our circle can be far off.";
-                lines.push(warning.to_owned());
+                let warning = "The catalogue orbit is stretched, so our circle can be far off";
+                notes.lines.push(warning.to_owned());
             }
-            let also = |other| format!("Another circle also fits: distance {}.", size_of(other));
-            lines.extend(others.iter().map(also));
+            let also = |other| {
+                let (distance, tilt) = (distance_of(other), tilt_of(other));
+                format!("Another circle also fits: distance {distance}, tilt {tilt}")
+            };
+            notes.lines.extend(others.iter().map(also));
         }
-        Some(None) => lines.push("No orbit fits these streaks.".to_owned()),
+        Some(None) => notes.lines.push("No orbit fits these streaks".to_owned()),
         None => {}
     }
-    (paths, lines)
+    (paths, notes)
 }
 
-/// The distance of `fit` with its plus or minus, and its tilt.
-fn size_of(fit: &OrbitFit) -> String {
+/// The distance of `fit` with its plus or minus.
+fn distance_of(fit: &OrbitFit) -> String {
     let distance = with_commas(fit.distance_km.round());
     // Rounded up, so that it is never shown as exact.
     let plus_or_minus = with_commas(fit.plus_or_minus_km.ceil());
-    format!(
-        "{distance} ± {plus_or_minus} km, tilt {:.1}°",
-        fit.orbit.tilt_deg
-    )
+    format!("{distance} ± {plus_or_minus} km")
+}
+
+/// The tilt of `fit` from the equator.
+fn tilt_of(fit: &OrbitFit) -> String {
+    format!("{:.1}°", fit.orbit.tilt_deg)
 }
 
 /// A whole number that is not negative, with a comma before each group of three digits.
@@ -124,7 +132,7 @@ fn apart_words(degrees: f64) -> String {
     };
     format!(
         "Our orbit and the catalogue orbit differ by {how_far} at this time, as seen from the \
-         telescope."
+         telescope"
     )
 }
 
@@ -140,10 +148,22 @@ mod tests {
         view::candidates::Catalogue,
     };
 
-    const SOLID_LINE: &str = "Solid: catalogue orbit of MADE UP 3. No error bar.";
-    const NO_FIT_LINE: &str = "No orbit fits these streaks.";
-    const ENDS_LINE: &str = "The ± assumes streak ends good to 2″.";
-    const WARNING_LINE: &str = "The catalogue orbit is stretched, so our circle can be far off.";
+    const SOLID_LINE: &str = "Catalogue orbit of MADE UP 3, no error bar";
+    const NO_FIT_LINE: &str = "No orbit fits these streaks";
+    const ENDS_LINE: &str = "The ± assumes streak ends good to 2″";
+    const WARNING_LINE: &str = "The catalogue orbit is stretched, so our circle can be far off";
+
+    fn solid() -> (Mark, String) {
+        (Mark::CatalogueOrbit, SOLID_LINE.to_owned())
+    }
+
+    fn dashed(words: &str) -> (Mark, String) {
+        (Mark::FittedOrbit, words.to_owned())
+    }
+
+    fn figures(distance: &str, tilt: &str) -> (String, String) {
+        (distance.to_owned(), tilt.to_owned())
+    }
 
     fn epoch() -> Instant {
         Instant::from_datetime(2030, 1, 2, 0, 0, 0.0).unwrap()
@@ -179,17 +199,17 @@ mod tests {
         }
     }
 
-    fn shown(known: &Known) -> (Vec<u32>, Vec<String>) {
-        let (paths, lines) = drawn(known, epoch(), epoch());
-        (paths.iter().map(|path| path.colour).collect(), lines)
+    fn shown(known: &Known) -> (Vec<u32>, Notes) {
+        let (paths, notes) = drawn(known, epoch(), epoch());
+        (paths.iter().map(|path| path.colour).collect(), notes)
     }
 
     #[test]
     fn with_nothing_known_it_draws_no_orbit_and_says_nothing() {
-        let (colours, lines) = shown(&Known::default());
+        let (colours, notes) = shown(&Known::default());
 
         assert!(colours.is_empty(), "{colours:?}");
-        assert!(lines.is_empty(), "{lines:?}");
+        assert_eq!(notes, Notes::default());
     }
 
     #[test]
@@ -203,19 +223,16 @@ mod tests {
             images: 3,
         };
 
-        let (colours, lines) = shown(&known);
+        let (colours, notes) = shown(&known);
 
         // The order of drawing: ours goes on top.
         assert_eq!(colours, [CATALOGUE, FITTED]);
         assert_eq!(
-            lines,
-            [
-                SOLID_LINE,
-                "Dashed: our orbit from 3 images. Assumes a circle.",
-                "Distance from the telescope at the images: 36,123 ± 80 km, tilt 10.2°.",
-                ENDS_LINE
-            ]
+            notes.legend,
+            [solid(), dashed("Our orbit from 3 images, assumes a circle")]
         );
+        assert_eq!(notes.figures, Some(figures("36,123 ± 80 km", "10.2°")));
+        assert_eq!(notes.lines, [ENDS_LINE]);
     }
 
     #[test]
@@ -229,17 +246,15 @@ mod tests {
             ..Known::default()
         };
 
-        let (colours, lines) = shown(&known);
+        let (colours, notes) = shown(&known);
 
         assert_eq!(colours, [FITTED]);
         assert_eq!(
-            lines,
-            [
-                "Dashed: our orbit from 2 images. Rough, assumes a circle.",
-                "Distance from the telescope at the images: 36,123 ± 80 km, tilt 10.2°.",
-                ENDS_LINE
-            ]
+            notes.legend,
+            [dashed("Our orbit from 2 images, rough, assumes a circle")]
         );
+        assert_eq!(notes.figures, Some(figures("36,123 ± 80 km", "10.2°")));
+        assert_eq!(notes.lines, [ENDS_LINE]);
     }
 
     #[test]
@@ -253,9 +268,9 @@ mod tests {
             images: 3,
         };
 
-        let (_, lines) = shown(&known);
+        let (_, notes) = shown(&known);
 
-        assert_eq!(lines.last().map(String::as_str), Some(WARNING_LINE));
+        assert_eq!(notes.lines, [ENDS_LINE, WARNING_LINE]);
     }
 
     #[test]
@@ -271,16 +286,16 @@ mod tests {
             ..Known::default()
         };
 
-        let (colours, lines) = shown(&known);
+        let (colours, notes) = shown(&known);
 
         assert_eq!(colours, [FITTED]);
+        assert_eq!(notes.figures, Some(figures("6,006 ± 5 km", "0.6°")));
         assert_eq!(
-            lines[1..],
+            notes.lines,
             [
-                "Distance from the telescope at the images: 6,006 ± 5 km, tilt 0.6°.",
                 ENDS_LINE,
-                "Another circle also fits: distance 3,270 ± 62 km, tilt 3.1°.",
-                "Another circle also fits: distance 1,000 ± 1 km, tilt 90.0°.",
+                "Another circle also fits: distance 3,270 ± 62 km, tilt 3.1°",
+                "Another circle also fits: distance 1,000 ± 1 km, tilt 90.0°",
             ]
         );
     }
@@ -295,10 +310,12 @@ mod tests {
             ..Known::default()
         };
 
-        let (colours, lines) = shown(&known);
+        let (colours, notes) = shown(&known);
 
         assert_eq!(colours, [CATALOGUE]);
-        assert_eq!(lines, [SOLID_LINE, NO_FIT_LINE]);
+        assert_eq!(notes.legend, [solid()]);
+        assert_eq!(notes.figures, None);
+        assert_eq!(notes.lines, [NO_FIT_LINE]);
     }
 
     #[test]
@@ -309,10 +326,11 @@ mod tests {
             ..Known::default()
         };
 
-        let (colours, lines) = shown(&known);
+        let (colours, notes) = shown(&known);
 
         assert!(colours.is_empty(), "{colours:?}");
-        assert_eq!(lines, [NO_FIT_LINE]);
+        assert!(notes.legend.is_empty(), "{notes:?}");
+        assert_eq!(notes.lines, [NO_FIT_LINE]);
     }
 
     #[test]
@@ -327,14 +345,14 @@ mod tests {
             images: 3,
         };
 
-        let (colours, lines) = shown(&known);
+        let (colours, notes) = shown(&known);
 
         assert_eq!(colours, [FITTED]);
         assert_eq!(
-            lines[0],
-            "Dashed: our orbit from 3 images. Rough, assumes a circle."
+            notes.legend,
+            [dashed("Our orbit from 3 images, rough, assumes a circle")]
         );
-        assert_eq!(lines.len(), 3);
+        assert_eq!(notes.lines, [ENDS_LINE]);
     }
 
     /// A finished analysis with this many streaks and these orbits.
@@ -427,7 +445,7 @@ mod tests {
             apart_words(degrees),
             format!(
                 "Our orbit and the catalogue orbit differ by {how_far} at this time, as seen \
-                 from the telescope."
+                 from the telescope"
             )
         );
     }
