@@ -390,12 +390,14 @@ A push to `main` that passes the three checks gets a tag.
 [`cliff.toml`](../cliff.toml) sets. The first tag is `v0.1.0`.
 
 - A breaking change raises the middle number: `v0.1.4` becomes `v0.2.0`. Mark it with `!`, as in
-  `feat!: change the settings file`, or with a `BREAKING CHANGE:` footer.
+  `feat!: change the settings file`, or with a `BREAKING CHANGE:` footer. The footer counts only
+  when the title starts with a type, such as `feat:` or `fix:`.
 - Each other push raises the last number: `v0.1.4` becomes `v0.1.5`.
-- With a squash merge, put the `!` in the title of the pull request.
-- Do not use `[skip ci]`. Such a commit gets no tag until the next push, and its pull request has
-  no checks to pass.
+- With a squash merge, make sure that the title of the new commit has the `!`. For a pull
+  request with one commit, GitHub takes that title from the commit, not from the pull request.
+- Do not use `[skip ci]`. Such a commit gets no tag until the next push. A pull request that ends
+  with one cannot merge without an override, because the required checks never run.
 - This rule holds while the version starts with `0`. From `1.0.0`, `!` raises the first number
-  and `feat` the middle one. No push goes to `1.0.0` on its own.
+  and `feat` the middle one. No push goes to `1.0.0` on its own: make that tag by hand.
 
 A tag does not change the version in `Cargo.toml`, and it builds no release files.
