@@ -8,8 +8,8 @@ use tracker_session::{Detection, Streak};
 
 use crate::globe::CATALOGUE;
 
-const BOX_COLOUR: u32 = 0x00f2_c14e;
-const STREAK_COLOUR: u32 = 0x004c_d9c0;
+pub const BOX_COLOUR: u32 = 0x00f2_c14e;
+pub const STREAK_COLOUR: u32 = 0x004c_d9c0;
 const STREAK_WIDTH_PX: f32 = 1.5;
 /// The ring about each end of where the catalogue puts the object.
 const PLACE_RADIUS_PX: f32 = 6.0;
@@ -92,7 +92,7 @@ impl Overlay {
             let left = start.x.min(end.x);
             let above = point(left, start.y.min(end.y));
             let below = point(left, start.y.max(end.y));
-            let text = "filled in, not detected".into();
+            let text = "Filled in, not detected".into();
             label(text, above, below, bounds, STREAK_COLOUR, window, cx);
         }
     }

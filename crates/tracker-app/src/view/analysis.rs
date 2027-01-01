@@ -2,15 +2,16 @@
 
 use std::{error::Error, path::Path, sync::Arc};
 
-use gpui::{Context, Div, Task, div, prelude::*, rgb};
+use gpui::{Context, Div, Task, div, prelude::*, px, rgb};
 use tracker_session::{
     Analysis, Measured, Model, OrbitFit, Settings, analyse, fit_orbits, identify, images_used,
     place,
 };
 
 use super::{
-    MUTED, Picture, ToggleBox, ToggleCatalogue, ToggleStreak, Tracker, button,
-    candidates::Catalogue, disabled_button,
+    Picture, ToggleBox, ToggleCatalogue, ToggleStreak, Tracker,
+    candidates::Catalogue,
+    theme::{Mark, SECONDARY, button, disabled_button, toggle},
 };
 use crate::overlay::{Overlay, overlay};
 
@@ -28,6 +29,16 @@ pub(super) enum Run {
     },
     Done(Analysis, Catalogue, Vec<OrbitFit>),
     Failed(String),
+}
+
+/// What the Analyse button can do now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Press {
+    /// It is the next thing to do, so it stands out.
+    Next,
+    /// The group has its result, and can be analysed again.
+    Again,
+    Off,
 }
 
 impl Tracker {
@@ -78,67 +89,60 @@ impl Tracker {
     pub(super) fn analyse_panel(&self, cx: &mut Context<Self>) -> Div {
         let count = self.shown_group().len();
         let busy = self.analysing();
-        let lines = status(count, self.analyses.get(&self.shown.group), busy);
-        let press = if images_used(count).is_some() && busy.is_none() {
-            button("analyse", "Analyse", false)
+        let run = self.analyses.get(&self.shown.group);
+        let lines = status(count, run, busy);
+        let press = match analyse_state(count, run, busy) {
+            Press::Off => disabled_button("Analyse", "A").into_any_element(),
+            state => button("analyse", "Analyse", "A", state == Press::Next)
                 .on_click(cx.listener(|this, _, _, cx| this.start_analysis(cx)))
-                .into_any_element()
-        } else {
-            disabled_button("Analyse").into_any_element()
+                .into_any_element(),
         };
         // The button is below the text, so that it does not move when the text changes.
         div()
-            .p_2()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .gap_2()
+            .p_3()
             .child(
                 div()
                     .id("status")
-                    .pb_1()
-                    .max_h(gpui::px(STATUS_MAX_HEIGHT))
+                    .max_h(px(STATUS_MAX_HEIGHT))
                     .overflow_y_scroll()
-                    .text_color(rgb(MUTED))
+                    .text_xs()
+                    .text_color(rgb(SECONDARY))
                     .children(lines.into_iter().map(|line| div().child(line))),
             )
             .child(press)
     }
 
-    /// The two switches for what is drawn on the picture.
+    /// The three switches for what is drawn on the picture.
     pub(super) fn switches(&self, cx: &mut Context<Self>) -> Div {
-        let mark = |on: bool| if on { "☑" } else { "☐" };
         div()
             .flex()
+            .flex_none()
             .flex_wrap()
-            .gap_2()
-            .px_2()
-            .pt_2()
+            .gap_1()
+            .px_3()
+            .py_2()
             .child(
-                button(
-                    "boxes",
-                    format!("{} model box", mark(self.show_boxes)),
-                    false,
-                )
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.toggle_box(&ToggleBox, window, cx);
-                })),
+                toggle("boxes", Mark::Box, "Box", "B", self.show_boxes).on_click(
+                    cx.listener(|this, _, window, cx| this.toggle_box(&ToggleBox, window, cx)),
+                ),
             )
             .child(
-                button(
-                    "streaks",
-                    format!("{} measured streak", mark(self.show_streaks)),
-                    false,
-                )
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.toggle_streak(&ToggleStreak, window, cx);
-                })),
+                toggle("streaks", Mark::Streak, "Streak", "S", self.show_streaks).on_click(
+                    cx.listener(|this, _, window, cx| {
+                        this.toggle_streak(&ToggleStreak, window, cx);
+                    }),
+                ),
             )
             .child(
-                button(
-                    "places",
-                    format!("{} catalogue position", mark(self.show_catalogue)),
-                    false,
-                )
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.toggle_catalogue(&ToggleCatalogue, window, cx);
-                })),
+                toggle("places", Mark::Place, "Catalogue", "C", self.show_catalogue).on_click(
+                    cx.listener(|this, _, window, cx| {
+                        this.toggle_catalogue(&ToggleCatalogue, window, cx);
+                    }),
+                ),
             )
     }
 
@@ -230,6 +234,16 @@ fn marks_of(
     }
 }
 
+/// What the button can do for a group of `count` images. `busy` is the group whose analysis
+/// runs.
+fn analyse_state(count: usize, run: Option<&Run>, busy: Option<usize>) -> Press {
+    match run {
+        _ if images_used(count).is_none() || busy.is_some() => Press::Off,
+        Some(Run::Done(..)) => Press::Again,
+        _ => Press::Next,
+    }
+}
+
 /// What the window says for the shown group, of `count` images. `busy` is the group whose
 /// analysis runs.
 fn status(count: usize, run: Option<&Run>, busy: Option<usize>) -> Vec<String> {
@@ -238,7 +252,7 @@ fn status(count: usize, run: Option<&Run>, busy: Option<usize>) -> Vec<String> {
         Some(Run::Running { .. }) => return vec!["Analysing…".to_owned()],
         Some(Run::Done(analysis, ..)) => summary(analysis, count),
         Some(Run::Failed(why)) => vec![why.clone()],
-        None if images_used(count).is_none() => vec!["Needs 3 images.".to_owned()],
+        None if images_used(count).is_none() => vec!["Needs 3 images".to_owned()],
         None => Vec::new(),
     };
     // It says why the button is greyed.
@@ -250,15 +264,15 @@ fn status(count: usize, run: Option<&Run>, busy: Option<usize>) -> Vec<String> {
 fn summary(analysis: &Analysis, count: usize) -> Vec<String> {
     let streaks = analysis.streaks();
     let mut lines = vec![match streaks {
-        0 => "No streak found.".to_owned(),
-        found => format!("{found} streaks."),
+        0 => "No streak found".to_owned(),
+        found => format!("{found} streaks"),
     }];
     if streaks > 0 {
         for image in &analysis.images {
             let number = image.index + 1;
             match (&image.detection, &image.streak) {
-                (None, Some(_)) => lines.push(format!("Image {number}: filled in, not detected.")),
-                (_, None) => lines.push(format!("Image {number}: nothing was measured.")),
+                (None, Some(_)) => lines.push(format!("Image {number}: filled in, not detected")),
+                (_, None) => lines.push(format!("Image {number}: nothing was measured")),
                 (Some(_), Some(_)) => {}
             }
         }
@@ -269,7 +283,7 @@ fn summary(analysis: &Analysis, count: usize) -> Vec<String> {
             .iter()
             .map(|image| (image.index + 1).to_string())
             .collect();
-        lines.push(format!("Used images {} of {count}.", used.join(", ")));
+        lines.push(format!("Used images {} of {count}", used.join(", ")));
     }
     lines
 }
@@ -359,23 +373,23 @@ mod tests {
     #[rstest]
     #[case::three(
         [(true, true), (true, true), (true, true)], 3,
-        &["3 streaks."]
+        &["3 streaks"]
     )]
     #[case::filled_in(
         [(true, true), (false, true), (true, true)], 3,
-        &["3 streaks.", "Image 2: filled in, not detected."]
+        &["3 streaks", "Image 2: filled in, not detected"]
     )]
     #[case::nothing_there(
         [(true, true), (true, true), (false, false)], 3,
-        &["2 streaks.", "Image 3: nothing was measured."]
+        &["2 streaks", "Image 3: nothing was measured"]
     )]
     #[case::a_box_with_no_line(
         [(true, false), (true, true), (true, true)], 3,
-        &["2 streaks.", "Image 1: nothing was measured."]
+        &["2 streaks", "Image 1: nothing was measured"]
     )]
     #[case::no_streak(
         [(false, false), (false, false), (false, false)], 3,
-        &["No streak found."]
+        &["No streak found"]
     )]
     fn says_what_was_found(
         #[case] images: [(bool, bool); 3],
@@ -411,16 +425,16 @@ mod tests {
     #[rstest]
     #[case::no_group(0, "", None, &[])]
     #[case::a_group_to_analyse(3, "", None, &[])]
-    #[case::too_small(2, "", None, &["Needs 3 images."])]
+    #[case::too_small(2, "", None, &["Needs 3 images"])]
     #[case::running(3, "running", Some(1), &["Analysing…"])]
-    #[case::done(3, "done", None, &["3 streaks."])]
+    #[case::done(3, "done", None, &["3 streaks"])]
     #[case::failed(3, "failed", None, &["why"])]
     #[case::another_runs(3, "", Some(1), &["Analysing group 2…"])]
-    #[case::done_while_another_runs(3, "done", Some(1), &["3 streaks.", "Analysing group 2…"])]
+    #[case::done_while_another_runs(3, "done", Some(1), &["3 streaks", "Analysing group 2…"])]
     #[case::failed_while_another_runs(3, "failed", Some(1), &["why", "Analysing group 2…"])]
     #[case::too_small_while_another_runs(
         2, "", Some(0),
-        &["Needs 3 images.", "Analysing group 1…"]
+        &["Needs 3 images", "Analysing group 1…"]
     )]
     fn says_what_the_shown_group_has(
         #[case] count: usize,
@@ -437,7 +451,7 @@ mod tests {
 
         assert_eq!(
             summary(&Analysis { images }, 5),
-            ["3 streaks.", "Used images 1, 3, 5 of 5."]
+            ["3 streaks", "Used images 1, 3, 5 of 5"]
         );
     }
 
@@ -466,5 +480,23 @@ mod tests {
         let first = Named("first", Some(Box::new(second)));
 
         assert_eq!(full_text(&first), "first: second: third");
+    }
+
+    #[rstest]
+    #[case::ready(3, "", None, Press::Next)]
+    #[case::try_again_after_a_failure(3, "failed", None, Press::Next)]
+    #[case::done_already(3, "done", None, Press::Again)]
+    #[case::no_group(0, "", None, Press::Off)]
+    #[case::too_small(2, "", None, Press::Off)]
+    #[case::running(3, "running", Some(1), Press::Off)]
+    #[case::another_runs(3, "", Some(1), Press::Off)]
+    #[case::done_while_another_runs(3, "done", Some(1), Press::Off)]
+    fn the_button_stands_out_only_when_it_is_the_next_step(
+        #[case] count: usize,
+        #[case] kind: &str,
+        #[case] busy: Option<usize>,
+        #[case] look: Press,
+    ) {
+        assert_eq!(analyse_state(count, run(kind).as_ref(), busy), look);
     }
 }

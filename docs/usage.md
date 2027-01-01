@@ -104,7 +104,7 @@ another. [How it decides](how-it-works.md#2-group-the-images).
 - It does not follow a linked folder.
 - It stops if the folder holds more than 10,000 files and folders.
 
-Anything that it could not read is listed under **NOT READ**, with the reason. The other images
+Anything that it could not read is listed under **Not read**, with the reason. The other images
 still show.
 
 Choose a group with ↑ and ↓, and an image with ← and →.
@@ -113,12 +113,12 @@ Choose a group with ↑ and ↓, and an image with ← and →.
 
 Press **Analyse** (A). The app uses three images: the **first, the middle and the last**. A long
 time between images says more about the orbit than many images close together. Other images are
-marked "not used in the analysis".
+marked "Not used in the analysis".
 
 You can start one analysis at a time, and look at other groups while it runs. Opening another
 folder drops all results.
 
-On the picture:
+On the picture. The **Box**, **Streak** and **Catalogue** buttons under it show or hide each mark:
 
 | Mark | Meaning | Key |
 |------|---------|-----|
@@ -167,11 +167,12 @@ searches again.
 The list under the picture holds the **candidates**: catalogue objects within 1 degree of the
 streaks. It shows up to 5, and more when more than 5 are within the limits.
 
-Each row shows the name, the catalogue number, the difference in position in arcminutes (′, a
-sixtieth of a degree) and whether the motion agrees.
+Each row shows the name, the catalogue number, the **offset** (the difference in position in
+arcminutes: ′, a sixtieth of a degree) and whether the motion agrees.
 
-The `>` marks the **match**: the nearest object that is within both limits, 5′ in position and
-10% in motion. With no match, the window says **Unknown object**.
+The **match** is the nearest object that is within both limits, 5′ in position and 10% in motion.
+Its name is at the top of the list, and its row has a pink ring. With no match, the window says
+**Unknown object**. In a low window the list shows two rows at a time: scroll to see the rest.
 
 ## The globe and the time
 
@@ -257,12 +258,12 @@ The app refuses a setting that it does not know, and a file over 64 KiB.
 ### Opening a folder
 
 A message in the middle of the window is about the whole folder. The other messages are listed
-under **NOT READ**, one for each file or folder.
+under **Not read**, one for each file or folder.
 
 | Message | What to do |
 |---------|------------|
-| No .fit, .fits or .fts files in this folder. | Choose the folder that holds the images |
-| No image could be read. | The reasons are under **NOT READ** |
+| No .fit, .fits or .fts files in this folder | Choose the folder that holds the images |
+| No image could be read | The reasons are under **Not read** |
 | the folder holds more than 10000 files and folders | Choose a smaller folder |
 | cannot read the folder | Check the permissions of the folder |
 | no sky coordinates in the header | Plate-solve the image first |
@@ -279,13 +280,13 @@ under **NOT READ**, one for each file or folder.
 
 | Message | What to do |
 |---------|------------|
-| Needs 3 images. | The group is too small to analyse |
+| Needs 3 images | The group is too small to analyse |
 | cannot use the model file … | [Put the model in place](#put-the-model-in-place) |
 | cannot read image … again | The file changed or moved. Open the folder again |
 | cannot read the settings file / the settings file is not valid | Fix `tracker.toml`. The message says what is wrong |
-| No streak found. | The model must find the object in at least two of the three images, moving steadily in a straight line, and the app must measure a line in two. Try a lower `confidence` in `tracker.toml`. A [very short streak](#which-images-work) is also rejected |
-| Image …: nothing was measured. | The other images still count |
-| No orbit fits these streaks. | Fewer than 3 streak ends are on the images, or no circle passes near them |
+| No streak found | The model must find the object in at least two of the three images, moving steadily in a straight line, and the app must measure a line in two. Try a lower `confidence` in `tracker.toml`. A [very short streak](#which-images-work) is also rejected |
+| Image …: nothing was measured | The other images still count |
+| No orbit fits these streaks | Fewer than 3 streak ends are on the images, or no circle passes near them |
 
 ### Catalogue
 
@@ -300,7 +301,7 @@ under **NOT READ**, one for each file or folder.
 | … is too large or holds no element sets | Press **Download catalogue** to replace the file |
 | the reply from Space-Track is too large or holds no element sets | Try again later |
 | cannot read or write the saved records | Check the permissions of the catalogue folder |
-| Nothing in the catalogue is near the streaks. | The object is not in the records |
+| Nothing in the catalogue is near the streaks | The object is not in the records |
 | … objects are within the limits | Objects sit close together. The match can be a neighbour |
 
 A download that fails is also printed in the terminal, so you can copy it. It is not tried again

@@ -82,6 +82,14 @@ pub fn utc_label(time: Instant) -> String {
     format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02} UTC")
 }
 
+/// The date and the time of day of an image, to the second. A part of a second is cut off.
+#[must_use]
+pub fn image_label(time: Instant) -> String {
+    let (year, month, day, hour, minute, second) = time.as_datetime();
+    let second = second.floor();
+    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02} UTC")
+}
+
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
@@ -208,5 +216,15 @@ mod tests {
         let time = Instant::from_datetime(2030, 1, 2, 3, 4, 59.0).unwrap();
 
         assert_eq!(utc_label(time), "2030-01-02 03:04 UTC");
+    }
+
+    #[rstest]
+    #[case::whole(5.0, "2030-01-02 03:04:05 UTC")]
+    #[case::a_part_of_a_second_is_cut(59.999, "2030-01-02 03:04:59 UTC")]
+    #[case::none(0.0, "2030-01-02 03:04:00 UTC")]
+    fn says_when_an_image_was_taken(#[case] second: f64, #[case] label: &str) {
+        let time = Instant::from_datetime(2030, 1, 2, 3, 4, second).unwrap();
+
+        assert_eq!(image_label(time), label);
     }
 }
