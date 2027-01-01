@@ -20,18 +20,20 @@ const BUTTON_HOVER: u32 = 0x0030_333a;
 pub const LINE: u32 = 0x002a_2c32;
 pub const TEXT: u32 = 0x00ed_eded;
 pub const SECONDARY: u32 = 0x00a8_aab0;
-/// The least light grey that keeps 4.5 to 1 contrast on a button.
-pub const MUTED: u32 = 0x008b_8e97;
+/// The quietest grey. It keeps 4.5 to 1 contrast on each fill but that of a hovered button.
+pub const MUTED: u32 = 0x008c_8f98;
 const PRIMARY_HOVER: u32 = 0x00ff_ffff;
 const KEY_LINE: u32 = 0x003d_4048;
+/// The key on a button, which must still be read when the button is hovered.
+const BUTTON_KEY: u32 = SECONDARY;
 /// A keycap on the light fill of a primary button.
 const PRIMARY_KEY: u32 = 0x0055_565c;
 const PRIMARY_KEY_LINE: u32 = 0x00bd_bdc0;
-const CONTROL_HEIGHT: f32 = 28.0;
+pub const CONTROL_HEIGHT: f32 = 28.0;
 /// The height of the line that names a part of the window.
 const HEADING_HEIGHT: f32 = 44.0;
 /// The room of a swatch, so that the words after swatches line up.
-const SWATCH_WIDTH: f32 = 18.0;
+pub const SWATCH_WIDTH: f32 = 18.0;
 
 /// A thing that the picture or the globe draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,7 +123,7 @@ pub fn button(
         let button = button
             .bg(rgb(RAISED))
             .hover(|style| style.bg(rgb(BUTTON_HOVER)));
-        (button, keycap(key, MUTED, KEY_LINE))
+        (button, keycap(key, BUTTON_KEY, KEY_LINE))
     };
     button.child(label).child(key)
 }
@@ -214,4 +216,41 @@ fn keycap(key: &'static str, colour: u32, line: u32) -> Div {
         .text_xs()
         .text_color(rgb(colour))
         .child(key)
+}
+
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
+
+    use super::*;
+
+    /// The relative luminance of a colour, as WCAG 2 gives it.
+    fn luminance(colour: u32) -> f64 {
+        let [_, red, green, blue] = colour.to_be_bytes();
+        let linear = |part: u8| {
+            let part = f64::from(part) / 255.0;
+            if part <= 0.040_45 {
+                part / 12.92
+            } else {
+                ((part + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+    }
+
+    #[rstest]
+    #[case::words(TEXT, &[BACKGROUND, PANEL, RAISED, HOVER, BUTTON_HOVER])]
+    #[case::second_words(SECONDARY, &[BACKGROUND, PANEL, RAISED])]
+    #[case::quiet_words(MUTED, &[BACKGROUND, PANEL, RAISED, HOVER])]
+    #[case::key_of_a_button(BUTTON_KEY, &[RAISED, BUTTON_HOVER])]
+    #[case::words_of_the_next_step(BACKGROUND, &[TEXT, PRIMARY_HOVER])]
+    #[case::key_of_the_next_step(PRIMARY_KEY, &[TEXT, PRIMARY_HOVER])]
+    fn text_can_be_read_on_each_of_its_fills(#[case] text: u32, #[case] fills: &[u32]) {
+        for &fill in fills {
+            let (one, other) = (luminance(text), luminance(fill));
+            let ratio = (one.max(other) + 0.05) / (one.min(other) + 0.05);
+
+            assert!(ratio >= 4.5, "{text:06x} on {fill:06x} is {ratio:.2} to 1");
+        }
+    }
 }

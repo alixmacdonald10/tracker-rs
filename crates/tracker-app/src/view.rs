@@ -26,8 +26,8 @@ use self::{
     candidates::Download,
     sky::Sky,
     theme::{
-        BACKGROUND, LINE, MUTED, PANEL, SECONDARY, TEXT, button, heading, selectable, tab,
-        tabular_figures,
+        BACKGROUND, CONTROL_HEIGHT, LINE, MUTED, PANEL, SECONDARY, TEXT, button, heading,
+        selectable, tab, tabular_figures,
     },
 };
 use crate::{picture::picture, timeline::image_label};
@@ -414,7 +414,7 @@ impl Tracker {
                         div()
                             .flex()
                             .items_center()
-                            .h(px(28.0))
+                            .h(px(CONTROL_HEIGHT))
                             .text_xs()
                             .text_color(rgb(MUTED))
                             .child("Image"),
@@ -485,11 +485,14 @@ impl Tracker {
         let images = if !folder.groups.is_empty() {
             self.image_panel(root, cx)
         } else if folder.unreadable.is_empty() {
+            div().flex_1().child(invitation(
+                "No .fit, .fits or .fts files in this folder",
+                cx,
+            ))
+        } else {
             div()
                 .flex_1()
-                .child(message("No .fit, .fits or .fts files in this folder"))
-        } else {
-            div().flex_1().child(message("No image could be read"))
+                .child(invitation("No image could be read", cx))
         };
         panel
             .child(images)

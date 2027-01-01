@@ -202,7 +202,7 @@ The tests:
 - Each quarter of the line must stand above the sky, so that a few stars in a row do not pass as
   a line.
 - With no box, the line must also stand higher above the sky, and be where the motion says. The
-  window calls it **filled in, not detected**.
+  window calls it **Filled in, not detected**.
 
 After that, an end that is off the image, or very near its edge, is not used. Lines in fewer than
 two images mean **no streak found**.

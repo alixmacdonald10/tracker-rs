@@ -35,8 +35,13 @@ const KEY_ZOOM: f64 = 1.25;
 /// The zoom for each pixel of scroll, as a power of e.
 const ZOOM_PER_SCROLL_PX: f64 = 0.005;
 const THUMB_PX: f32 = 12.0;
+/// The least width of the column of the picture, until the globe is down to its third.
+const MAIN_WIDTH: f32 = 360.0;
 /// The most of its column that the words under the globe take. Longer text scrolls.
 const NOTES_SHARE: f32 = 0.4;
+/// The room of the distance under the globe: at the least its figure, at the most its name.
+const DISTANCE_WIDTH: f32 = 130.0;
+const DISTANCE_MAX_WIDTH: f32 = 260.0;
 /// The height of one line of the words under the globe, and of the swatch beside it.
 const NOTE_LINE_PX: f32 = 20.0;
 /// The slide of the globe. It is damped enough that the globe does not go past its place.
@@ -208,7 +213,7 @@ impl Tracker {
     ) -> Option<impl IntoElement + use<>> {
         let out = self.sky.drawer.out()?;
         // The panel keeps its full width as it slides, so that the globe moves and does not grow.
-        let width = (window.viewport_size().width - px(SIDEBAR_WIDTH)) / 2.0;
+        let width = px(globe_width(window.viewport_size().width.into()));
         let panel = self.globe_panel(cx).flex_none().w(width);
         let drawer = div().flex().flex_none().overflow_hidden().child(panel);
         Some(
@@ -265,9 +270,16 @@ impl Tracker {
             .min_w_0()
             .border_l_1()
             .border_color(rgb(LINE))
-            .child(heading("Globe").child("Drag to turn, scroll to zoom"))
+            .child(
+                heading("Globe").gap_2().child(
+                    div()
+                        .min_w_0()
+                        .text_right()
+                        .child("Drag to turn, scroll to zoom"),
+                ),
+            )
             .child(view)
-            .child(notes_panel(notes))
+            .child(notes_panel(self.shown.group, notes))
     }
 
     /// The time bar drives only the globe, so it comes and goes with it. `None` until the globe
@@ -371,7 +383,7 @@ impl Tracker {
 
 /// The words under the globe: a line for each orbit, its size in large figures, and what to
 /// know about them.
-fn notes_panel(notes: Notes) -> Stateful<Div> {
+fn notes_panel(group: usize, notes: Notes) -> Stateful<Div> {
     let legend = notes.legend.into_iter().map(|(mark, words)| {
         div()
             .flex()
@@ -388,6 +400,7 @@ fn notes_panel(notes: Notes) -> Stateful<Div> {
     });
     let figure = |name: &'static str, value: String| {
         div()
+            .min_w_0()
             .child(div().text_xs().text_color(rgb(MUTED)).child(name))
             .child(div().text_lg().child(value))
     };
@@ -395,21 +408,25 @@ fn notes_panel(notes: Notes) -> Stateful<Div> {
         div()
             .flex()
             .flex_wrap()
-            .gap_x_8()
+            .gap_x_4()
             .gap_y_2()
             .py_1()
-            .child(figure(
-                "Distance from the telescope at the images",
-                distance,
-            ))
-            .child(figure("Tilt", tilt))
+            // In a narrow globe the long name wraps, and the tilt stays beside it, so that
+            // both figures show in a low window.
+            .child(
+                figure("Distance from the telescope at the images", distance)
+                    .flex_grow_1()
+                    .flex_basis(px(DISTANCE_WIDTH))
+                    .max_w(px(DISTANCE_MAX_WIDTH)),
+            )
+            .child(figure("Tilt", tilt).flex_none())
     });
     let lines = notes
         .lines
         .into_iter()
         .map(|line| div().text_xs().text_color(rgb(SECONDARY)).child(line));
     div()
-        .id("orbit-notes")
+        .id(("orbit-notes", group))
         .flex_none()
         .max_h(relative(NOTES_SHARE))
         .overflow_y_scroll()
@@ -419,6 +436,14 @@ fn notes_panel(notes: Notes) -> Stateful<Div> {
         .children(legend)
         .children(figures)
         .children(lines)
+}
+
+/// The width of the globe in a window of width `window`. It takes half of what the list of
+/// groups leaves. A narrow window takes the room from the globe, so that the names of the
+/// candidates can still be read, but the globe keeps a third.
+fn globe_width(window: f32) -> f32 {
+    let room = (window - SIDEBAR_WIDTH).max(0.0);
+    (room - MAIN_WIDTH).clamp(room / 3.0, room / 2.0)
 }
 
 /// The slide toward `out`. The first one starts from out of sight.
@@ -497,5 +522,16 @@ mod tests {
     #[case::as_wide_as_the_thumb(12.0)]
     fn a_slider_with_no_room_still_gives_a_place(#[case] width: f32) {
         assert!(place_at(6.0, 0.0, width).abs() < 1e-6);
+    }
+
+    #[rstest]
+    #[case::default_window(1_360.0, 590.0)]
+    #[case::the_least_that_halves(900.0, 360.0)]
+    #[case::one_narrower(899.0, 359.0)]
+    #[case::half_a_screen(735.0, 195.0)]
+    #[case::a_third_at_the_least(630.0, 150.0)]
+    #[case::no_room(100.0, 0.0)]
+    fn a_narrow_window_takes_room_from_the_globe(#[case] window: f32, #[case] width: f32) {
+        assert!((globe_width(window) - width).abs() < 0.01);
     }
 }
