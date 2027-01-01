@@ -23,6 +23,10 @@ use view::{
     ToggleStreak, Tracker, TurnDown, TurnLeft, TurnRight, TurnUp, ZoomIn, ZoomOut,
 };
 
+// TODO: add a UI logo.
+// TODO: add a splash screen at start up.
+// TODO: support Windows and Linux. The libraries support them, but the window has never run
+// there.
 fn main() {
     gpui_platform::application().run(start);
 }

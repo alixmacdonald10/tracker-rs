@@ -9,6 +9,7 @@ use crate::{
     track::{self, Candidate, View},
 };
 
+// TODO: use a 4th image and later ones. It needs real groups with more than 3.
 /// The images that an analysis measures.
 pub const IMAGES_USED: usize = 3;
 /// The side of the picture that the model reads.
@@ -97,6 +98,7 @@ pub fn analyse(group: &[ImageFile], settings: &Settings) -> Result<Analysis, Ana
         path: settings.model.clone(),
         cause,
     };
+    // TODO: load the model once, at start up, and check that. Each analysis loads it now.
     let detector = Detector::load(&settings.model).map_err(model)?;
 
     let mut images = Vec::with_capacity(used.len());

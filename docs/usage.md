@@ -1,8 +1,7 @@
 # User guide
 
 How to set up the app and use it. For what happens inside, see [How it works](how-it-works.md).
-Words in **bold** that name things, such as **group** or **match**, are in the
-[glossary](../GLOSSARY.md).
+The [glossary](../GLOSSARY.md) defines words such as group and match.
 
 - [Which images work](#which-images-work)
 - [Put the model in place](#put-the-model-in-place)
@@ -29,12 +28,13 @@ An image is one FITS file (`.fit`, `.fits` or `.fts`) from a telescope. It needs
 
 The [exact header cards](how-it-works.md#1-read-an-image) are in "How it works".
 
-The pictures must also suit the method:
+The images must also suit the method:
 
 - The telescope **follows the stars**, so the stars are points and a satellite is a line.
 - Each group shows **one moving object**.
 - The object is in a **high orbit**. The method is not checked on low ones.
-- A group needs **three images or more**, taken a few seconds apart.
+- A group needs **three images or more**, with a pause of no more than a minute between one and
+  the next.
 - The exposure is long enough to draw a streak of at least **1/160 of the longer side** of the
   image. A shorter one is taken for a star.
 

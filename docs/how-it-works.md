@@ -19,7 +19,6 @@ Some words first:
 
 - A **FITS file** holds a telescope image and a **header**: a list of named values, one on each
   card.
-- **Right ascension** and **declination** are longitude and latitude on the sky.
 - An **arcminute** (′) is a sixtieth of a degree. An **arcsecond** (″) is a sixtieth of that.
 - A **catalogue** lists the objects in orbit. It gives each orbit as a few numbers, called
   **elements**. A model called **SGP4** turns elements into a position at a given time.
@@ -224,8 +223,9 @@ works out where the object would have been seen from the site at those times.
 
 - **Position difference:** the largest angle between a measured end and the prediction.
 - **Motion difference:** how far the change of direction differs from the predicted change, as a
-  percentage. The change is from the first measured end to the last one. When both ends of the
-  group are there, that covers speed and direction from the first image to the last.
+  percentage. The change is from the first measured end to the last one. When the first and last
+  images both have a measured streak end, that covers speed and direction from the first image
+  to the last.
 
 ```mermaid
 flowchart TD
@@ -299,8 +299,9 @@ the ± says how roughly.
 
 ## 6. Three zero points on the sky
 
-A position on the sky is a number only when you know where zero is. Three zero points are in
-use, and mixing them up gives errors that look small and are not.
+A position on the sky is a number only when you know where zero is. The app uses three zero
+points. Mixing up J2000 and the equinox of the date puts a position about 0.35° out, four times
+the match limit.
 
 - **J2000:** the sky as it was in the year 2000. Plate solutions use it.
 - **Equinox of the date:** the sky on the day of the images. The angle that the Earth has turned

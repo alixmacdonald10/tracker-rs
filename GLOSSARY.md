@@ -8,17 +8,21 @@ Finds objects in orbit in telescope images, names them and draws their orbits.
 
 **Image**:
 One FITS file from a telescope, taken with a long exposure.
-_Avoid_: Frame, picture
+_Avoid_: Frame
+
+**Picture**:
+The grey version of an **Image**, with the sky removed and faint detail brought up. The window shows it and the model reads it.
 
 **Group**:
-Three or more **Images** of one object, from one site, taken seconds apart.
+One or more **Images** of one object, from one site, with a pause of no more than a minute between one and the next. An analysis needs three.
 _Avoid_: Set, sequence
 
-**Detection**:
-A box that the model reports in one **Image**. It can be wrong.
+**Box**:
+A rectangle that the model reports in one **Image**, where it sees a streak. It can be wrong. The code calls it `Detection`.
+_Avoid_: Detection (in the docs and the window)
 
 **Streak**:
-The measured trail that one object leaves in one **Image**. A **Detection** becomes a **Streak** when the trail can be measured and it moves consistently across the **Group**.
+The measured line that one object leaves in one **Image**. The motion across the **Group** says where to look, so an **Image** with no **Box** can have a **Streak**.
 _Avoid_: Trail, track
 
 ### Identification

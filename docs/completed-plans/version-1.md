@@ -1,7 +1,10 @@
-# Plan
+# Plan: version 1
 
-Words in **bold** in [GLOSSARY.md](../GLOSSARY.md) mean the same thing here.
-Decisions are recorded in [adr/](adr/).
+This plan is complete. It is a record. For how the app works now, see the
+[user guide](../usage.md) and [How it works](../how-it-works.md).
+
+Words in **bold** in [GLOSSARY.md](../../GLOSSARY.md) mean the same thing here.
+Decisions are recorded in [adr/](../adr/).
 
 ## What version 1 must prove
 
@@ -52,11 +55,11 @@ When something goes wrong, the app says what:
 - **Fewer than 3 images:** Analyse is greyed out.
 - **A file that cannot be read:** list it with the reason, and show the rest.
 - **Model file missing:** images still show, but there is no analysis.
-- **One detection missed:** use the motion of the other two to find where it should be, and fit
+- **One box missed:** use the motion of the other two to find where it should be, and fit
   a line there. Mark it "filled in, not detected". With no box, the line must also be where the
   motion says, because stars in a row can look like one. If nothing is there, carry on with 2
   and say so.
-- **Fewer than 2 detections, or fewer than 2 streaks:** "no streak found".
+- **Fewer than 2 boxes, or fewer than 2 streaks:** "no streak found".
 - **Several candidates:** list them all.
 - **No circle passes near the streaks:** "No orbit fits these streaks", and draw no orbit of ours.
 - **No match:** "unknown object", with our orbit only.
@@ -71,7 +74,7 @@ All names and numbers are made up.
 
 ```
 +----------------------------------------------------------------------------+
-| TRACKER  [Open folder]                           Catalogue: 1 Jan 2030  ok |
+| TRACKER  [Open folder]                                                     |
 +--------------+----------------------------+--------------------------------+
 | GROUPS       | IMAGE             [1] 2 3  | GLOBE             drag to turn |
 |              |            +------+        |                                |
@@ -86,8 +89,8 @@ All names and numbers are made up.
 |              | [x] catalogue position     |    -- catalogue    == ours     |
 +--------------+----------------------------+--------------------------------+
 | CANDIDATES              position  motion  | MOCK-SAT A          3 images   |
-| > MOCK-SAT A     #90001   20"      ok     | distance  36,000 km  +/- 80    |
-|   MOCK-SAT B     #90002  310"      no     | tilt      10 deg               |
+| > MOCK-SAT A     #90001   0.3′     ok     | distance  36,000 km  +/- 80    |
+|   MOCK-SAT B     #90002   5.2′     no     | tilt      10 deg               |
 |                                           | our orbit assumes a circle     |
 +-------------------------------------------+--------------------------------+
 | TIME  [play]   -24h |---------------O-------------| +24h      +1h 00m      |
@@ -117,15 +120,15 @@ All names and numbers are made up.
    - Fit the whole image into 640 by 640 and keep its shape, with grey around it, as in the
      training of the model. Resize as `cv2.INTER_LINEAR` does.
    - Copy into three channels and divide by 255.
-2. Run the model once on the whole image. Keep detections with a confidence of 0.3 or more.
+2. Run the model once on the whole image. Keep boxes with a confidence of 0.3 or more.
    Do not cut the image into squares.
-3. Keep the detections that move steadily across the group: at most one in each image, on a
+3. Keep the boxes that move steadily across the group: at most one in each image, on a
    straight path on the sky, and each about the size of the streak that this motion draws.
 4. Measure each streak by fitting a blurred line. Take its direction and length from the motion,
    not from the box: a box does not say which diagonal the streak follows, and trying both picks
    the wrong one too often when stars are on the way. A line is there only if each quarter of it
    stands above the sky. The two ends are the start and end of the exposure. Drop an end that is
-   off the detector. Do not trust a line that ends outside the pixels that the fit read. A box
+   off the image. Do not trust a line that ends outside the pixels that the fit read. A box
    is only as exact as the picture that the model reads, so on a large image, when nothing is at
    the expected place of a streak, look beside it as far as a box can be off, and take only a
    line of about the expected length there.
@@ -207,7 +210,7 @@ All names and numbers are made up.
 A settings file with defaults, and no settings screen. It is `tracker.toml` in the folder that
 the app runs from, and it is optional:
 
-- detection confidence (0.3)
+- box confidence (0.3)
 - match limits (5 arcminutes, 10%)
 - eccentricity that triggers the warning (0.01)
 - where the model file is (`../tracker-data/model/thesis-streak.onnx`)
@@ -288,32 +291,16 @@ Each step builds its own error screens.
 7. **Mock images, screenshots and README.** Done when the documentation shows mocks only.
 
 The made-up images are for the README screenshot only. The script that makes them is kept with
-the local data, not in this repository. The user guide is [usage.md](usage.md), and
-[how-it-works.md](how-it-works.md) explains the method.
+the local data, not in this repository. The user guide is [usage.md](../usage.md), and
+[how-it-works.md](../how-it-works.md) explains the method.
 
 The licence check for step 7: this repository holds no YOLOv7 code (GPL-3.0), no model file and
 no training image. The README and its screenshot therefore publish none of them. This is our own
-reading, not legal advice. The model stays out ([ADR 0002](adr/0002-the-thesis-model-finds-streaks.md)).
+reading, not legal advice. The model stays out ([ADR 0002](../adr/0002-the-thesis-model-finds-streaks.md)).
 
 ## Later
 
-- Read the settings from a file in a standard directory (on macOS
-  `~/Library/Application Support/tracker/`), not from the folder that the app runs from.
-- A 4th and later images (needs real groups with more than 3).
-- A panel of downloads, with a progress bar or a spinner for each. Now a download shows only as
-  a line of text and a greyed button.
-- An uncertainty cloud.
-- Several objects in one image.
-- Windows and Linux. The libraries support them, but the window has never run there.
-- Load all the images of a group when you choose the group, so that you can move between them
-  with no wait. Now each image loads when you first show it. Load the shown image first, and limit
-  how many the app holds: a large group of large images can need gigabytes of memory.
-- ensure orbits from space track are shown correctly (eliptical / circular)
-- sharpen UI
-- UI logo
-- Check the model is loaded once at start up
-- Bundle GEOJSON in the app
-- Add a startup splash screen
+The later work is now in `TODO` comments in the code. To list them, run `git grep -n TODO`.
 
 ## Not doing
 

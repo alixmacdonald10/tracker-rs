@@ -38,6 +38,7 @@ impl Orbit {
         self.positions_km(&[time])?.first().copied()
     }
 
+    // TODO: check that a catalogue orbit is drawn with its true shape, elliptical or circular.
     /// One turn of the orbit from `time`, as points. Empty when the elements give no orbit.
     #[must_use]
     pub fn ring_km(&self, time: Instant) -> Vec<[f64; 3]> {

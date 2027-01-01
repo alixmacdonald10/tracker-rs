@@ -1,7 +1,7 @@
 # tracker-rs
 
 A desktop app that finds satellites in telescope images, names them from a catalogue and works
-out their orbits. It shows a streak detector at work, a YOLOv7 model.
+out their orbits. It shows a trained YOLOv7 streak detector at work.
 
 ![The window: an image with its measured streak, the matching catalogue object, and two orbits on a globe](docs/screenshots/match.png)
 
@@ -35,8 +35,8 @@ flowchart LR
 - **The streak model.** It is not in this repository
   ([why](docs/adr/0002-the-thesis-model-finds-streaks.md)). Without it, the app opens and shows
   images but cannot analyse them.
-- **Your own images** with sky coordinates in the header, from a telescope that follows the
-  stars, with one moving object in each group, in a high orbit. See
+- **Your own images.** They need sky coordinates in the header, a telescope that follows the
+  stars, one moving object in each group, and an object in a high orbit. See
   [which images work](docs/usage.md#which-images-work).
 - **A [Space-Track](https://www.space-track.org) account**, to name objects.
 
@@ -48,8 +48,8 @@ cd tracker-rs
 cargo run -p tracker-app
 ```
 
-The first build takes a few minutes. [Put the model in place](docs/usage.md#put-the-model-in-place).
-Then press **Open folder** (⌘O), choose a group and press **Analyse** (A).
+The first build takes a few minutes. Before you analyse,
+[put the model in place](docs/usage.md#put-the-model-in-place). Then press **Open folder** (⌘O), choose a group and press **Analyse** (A).
 
 ## Documentation
 
@@ -57,7 +57,7 @@ Then press **Open folder** (⌘O), choose a group and press **Analyse** (A).
   message means.
 - [How it works](docs/how-it-works.md): from pixels to orbit.
 - [Glossary](GLOSSARY.md): the words that this project uses.
-- [Plan](docs/plan.md) and [decisions](docs/adr/).
+- [Completed plans](docs/completed-plans/) and [decisions](docs/adr/).
 
 ## Licence
 

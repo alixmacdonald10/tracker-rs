@@ -21,6 +21,8 @@ pub(super) enum Catalogue {
     Found(Option<Identification>),
 }
 
+// TODO: add a panel of downloads, with a progress bar or a spinner for each. A download shows
+// only as a line of text and a greyed button now.
 /// The download of the records of one day. One runs at a time, and it goes on when another
 /// folder is opened.
 #[derive(Default)]

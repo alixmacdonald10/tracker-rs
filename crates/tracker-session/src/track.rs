@@ -117,6 +117,7 @@ struct Judged {
     misfit: f64,
 }
 
+// TODO: find several objects in one image.
 /// The steady motion that the most images show, and of those the one that fits the boxes best.
 /// `None` when no two boxes can be one object.
 pub(crate) fn find(views: &[View]) -> Option<Track> {

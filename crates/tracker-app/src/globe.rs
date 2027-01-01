@@ -42,6 +42,7 @@ impl OrbitPath {
         Self::from_km(orbit.ring_km(), orbit.position_km(time), SAMPLE)
     }
 
+    // TODO: draw an uncertainty cloud.
     /// The whole of our fitted orbit, and the place of the object on it at `time`.
     #[must_use]
     pub fn fitted(orbit: &CircularOrbit, time: Instant) -> Self {

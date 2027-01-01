@@ -248,6 +248,9 @@ impl Tracker {
         }
     }
 
+    // TODO: load all the images of a group when you choose the group, so that you can move
+    // between them with no wait. Load the shown image first, and limit how many the app holds: a
+    // large group of large images can need gigabytes of memory.
     /// Makes the picture of the shown image, unless it is made or on its way.
     fn load_shown(&mut self, cx: &mut Context<Self>) {
         let index = self.shown.image;
@@ -458,6 +461,7 @@ impl Tracker {
     }
 }
 
+// TODO: sharpen the UI.
 impl Render for Tracker {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         Self::sky_actions(div(), cx)
