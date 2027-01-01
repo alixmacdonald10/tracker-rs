@@ -69,6 +69,9 @@ cargo run -p tracker-app
 To [download catalogue records](#name-the-object), set your Space-Track login in the same
 terminal first.
 
+The app loads the streak model in the background when it starts. If it cannot, it says why when
+you press **Analyse**.
+
 ## The path through the window
 
 ```mermaid
@@ -225,8 +228,9 @@ Space, `,`, `.`, `0`, Shift with an arrow, `=` and `-` work only while the globe
 ## Settings
 
 Settings are optional. Put a `tracker.toml` in the folder that you start the app in. The app
-reads it each time you press **Analyse** or **Download catalogue**. A relative path in it starts
-at the folder of the file.
+reads it when it starts, and each time you press **Analyse** or **Download catalogue**. A relative
+path in it starts at the folder of the file. A new `model` path, or a changed model file, is loaded
+at the next **Analyse**.
 
 ```toml
 confidence = 0.3

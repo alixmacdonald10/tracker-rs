@@ -17,11 +17,11 @@ use gpui::{
 };
 use image::Frame;
 use tracker_session::{
-    Folder, Group, Image, ImageError, ImageFile, Shot, Unread, Unreadable, open_folder,
+    Folder, Group, Image, ImageError, ImageFile, Model, Shot, Unread, Unreadable, open_folder,
 };
 
 use self::{
-    analysis::{Run, full_text},
+    analysis::{Run, full_text, load_model_early},
     candidates::Download,
     sky::Sky,
 };
@@ -119,6 +119,7 @@ pub struct Tracker {
     sky: Sky,
     /// The analysis of each group of the open folder that was asked for.
     analyses: HashMap<usize, Run>,
+    model: Arc<Model>,
     show_boxes: bool,
     show_streaks: bool,
     show_catalogue: bool,
@@ -129,6 +130,8 @@ impl Tracker {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
+        let model = Arc::new(Model::default());
+        load_model_early(Arc::clone(&model), cx);
         Self {
             focus,
             state: State::Empty,
@@ -139,6 +142,7 @@ impl Tracker {
             reading: Task::ready(()),
             sky: Sky::default(),
             analyses: HashMap::new(),
+            model,
             show_boxes: true,
             show_streaks: true,
             show_catalogue: true,

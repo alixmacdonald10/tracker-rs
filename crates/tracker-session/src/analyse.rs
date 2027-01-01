@@ -1,11 +1,15 @@
 //! Finds the streaks of a group: the model finds boxes, the boxes that move steadily are the
 //! object, and a line fit measures each of its streaks.
 
-use tracker_image::{Detection, Detector, Image, Seed, Site, SkyPosition, Streak, Wcs};
+use std::{panic, thread};
+
+use tracker_image::{
+    DetectError, Detection, Detector, Image, Seed, Site, SkyPosition, Streak, Wcs,
+};
 use tracker_orbit::Instant;
 
 use crate::{
-    AnalyseError, ImageFile, Settings,
+    AnalyseError, ImageFile, Model, Settings,
     track::{self, Candidate, View},
 };
 
@@ -92,35 +96,49 @@ pub fn images_used(count: usize) -> Option<[usize; IMAGES_USED]> {
 /// # Errors
 /// Returns an [`AnalyseError`] when the group is too small, the model cannot be used, or an
 /// image cannot be read any more.
-pub fn analyse(group: &[ImageFile], settings: &Settings) -> Result<Analysis, AnalyseError> {
+pub fn analyse(
+    group: &[ImageFile],
+    settings: &Settings,
+    model: &Model,
+) -> Result<Analysis, AnalyseError> {
     let used = images_used(group.len()).ok_or(AnalyseError::TooFewImages)?;
-    let model = |cause| AnalyseError::Model {
+    let unusable = |cause| AnalyseError::Model {
         path: settings.model.clone(),
         cause,
     };
-    // TODO: load the model once, at start up, and check that. Each analysis loads it now.
-    let detector = Detector::load(&settings.model).map_err(model)?;
+    let detector = model.load(&settings.model).map_err(unusable)?;
 
     let mut images = Vec::with_capacity(used.len());
-    let mut boxes = Vec::with_capacity(used.len());
     for index in used {
         let image = Image::open(&group[index].path).map_err(|cause| AnalyseError::Image {
             number: index + 1,
             cause,
         })?;
-        boxes.push(
-            detector
-                .detect(
-                    image.width,
-                    image.height,
-                    &image.pixels,
-                    settings.confidence,
-                )
-                .map_err(model)?,
-        );
         images.push((index, image));
     }
+    let boxes = detect_all(&detector, &images, settings.confidence).map_err(unusable)?;
     Ok(measure(&images, &boxes))
+}
+
+/// The boxes of each image, in the order of `images`. The model reads them all at the same time.
+fn detect_all(
+    detector: &Detector,
+    images: &[(usize, Image)],
+    confidence: f64,
+) -> Result<Vec<Vec<Detection>>, DetectError> {
+    thread::scope(|scope| {
+        let runs: Vec<_> = images
+            .iter()
+            .map(|(_, image)| {
+                scope.spawn(move || {
+                    detector.detect(image.width, image.height, &image.pixels, confidence)
+                })
+            })
+            .collect();
+        runs.into_iter()
+            .map(|run| run.join().unwrap_or_else(|stop| panic::resume_unwind(stop)))
+            .collect()
+    })
 }
 
 /// Picks the boxes of the moving object and measures its streak in each image. In an image
@@ -287,7 +305,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::made_up_fits::fits_bytes;
+    use crate::{made_up_fits::fits_bytes, made_up_model, temporary_folder::TempFolder};
 
     const WIDTH: usize = 640;
     const HEIGHT: usize = 480;
@@ -383,6 +401,23 @@ mod tests {
         streak.is_some_and(|streak| {
             near(streak.start, [x - 20.0, y - 15.0]) && near(streak.end, [x + 20.0, y + 15.0])
         })
+    }
+
+    // A box is placed with the size of its own image, so boxes in the wrong order show.
+    #[test]
+    fn gives_each_image_its_own_boxes() {
+        let folder = TempFolder::new();
+        let path = folder.0.join("made-up.onnx");
+        let answer = [320.0, 320.0, 46.0, 36.0, 0.9, 1.0];
+        std::fs::write(&path, made_up_model::model_bytes(&[1, 1, 6], &answer)).unwrap();
+        let detector = Detector::load(&path).unwrap();
+        let images = [[640, 480], [1280, 960], [320, 240]]
+            .map(|size| (0, sized(size, 0, &[], [0.0, 0.0], LINE, 0.0)));
+
+        let boxes = detect_all(&detector, &images, 0.3).unwrap();
+
+        let middles: Vec<[f64; 2]> = boxes.iter().map(|found| found[0].middle()).collect();
+        assert_eq!(middles, [[319.5, 239.5], [639.5, 479.5], [159.5, 119.5]]);
     }
 
     #[test]

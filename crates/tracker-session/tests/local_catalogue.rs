@@ -15,7 +15,7 @@ use std::{
 
 use temporary_folder::TempFolder;
 use tracker_catalogue::read;
-use tracker_session::{Identification, Search, Settings, analyse, identify, open_folder};
+use tracker_session::{Identification, Model, Search, Settings, analyse, identify, open_folder};
 
 #[test]
 #[ignore = "needs the local images, the model and downloaded records"]
@@ -26,13 +26,14 @@ fn every_local_group_is_the_object_that_its_header_names() {
         ..Settings::default()
     };
     let folder = open_folder(&path_in("TRACKER_IMAGES")).expect("a readable image folder");
+    let model = Model::default();
     assert!(!folder.groups.is_empty(), "the image folder has no groups");
 
     let mut failures = Vec::new();
     let (mut worst_arcsec, mut worst_percent) = (0.0_f64, 0.0_f64);
     for (number, group) in folder.groups.iter().enumerate() {
         let mut fail = |what: &str| failures.push(format!("group {number}: {what}"));
-        let analysis = match analyse(group, &settings) {
+        let analysis = match analyse(group, &settings, &model) {
             Ok(analysis) => analysis,
             Err(error) => {
                 fail(&format!("analysis code {}", error.code()));

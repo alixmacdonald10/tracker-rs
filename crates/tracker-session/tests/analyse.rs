@@ -14,7 +14,7 @@ use std::{
 
 use made_up_fits::fits_bytes;
 use rstest::rstest;
-use tracker_session::{AnalyseError, ErrorCode, ImageFile, Settings, analyse, open_folder};
+use tracker_session::{AnalyseError, ErrorCode, ImageFile, Model, Settings, analyse, open_folder};
 
 const SIDE: usize = 640;
 /// The model says that there is a box of 46 by 36 in the middle of every picture.
@@ -97,7 +97,7 @@ impl Night {
     }
 
     fn code(&self) -> Option<u32> {
-        analyse(&self.group, &self.settings)
+        analyse(&self.group, &self.settings, &Model::default())
             .err()
             .map(|error| error.code())
     }
@@ -107,7 +107,7 @@ impl Night {
 fn finds_a_streak_in_each_image() {
     let night = Night::new();
 
-    let analysis = analyse(&night.group, &night.settings).unwrap();
+    let analysis = analyse(&night.group, &night.settings, &Model::default()).unwrap();
 
     assert_eq!(analysis.streaks(), 3);
     for (number, image) in analysis.images.iter().enumerate() {
@@ -125,7 +125,7 @@ fn the_confidence_of_the_settings_reaches_the_model() {
     let mut night = Night::new();
     night.settings.confidence = 0.95;
 
-    let analysis = analyse(&night.group, &night.settings).unwrap();
+    let analysis = analyse(&night.group, &night.settings, &Model::default()).unwrap();
 
     assert_eq!(analysis.streaks(), 0);
 }
@@ -145,7 +145,7 @@ fn a_missing_model_file_is_named() {
     let mut night = Night::new();
     night.settings.model = night.folder.0.join("no-such.onnx");
 
-    let error = analyse(&night.group, &night.settings).unwrap_err();
+    let error = analyse(&night.group, &night.settings, &Model::default()).unwrap_err();
 
     // The code of the image crate for a model that cannot be opened.
     assert_eq!(error.code(), 1008);
@@ -157,11 +157,44 @@ fn an_image_that_went_away_is_numbered() {
     let night = Night::new();
     fs::remove_file(night.folder.0.join("b.fit")).unwrap();
 
-    let error = analyse(&night.group, &night.settings).unwrap_err();
+    let error = analyse(&night.group, &night.settings, &Model::default()).unwrap_err();
 
     assert!(
         matches!(error, AnalyseError::Image { number: 2, .. }),
         "{error:?}"
     );
     assert_eq!(error.code(), ErrorCode::ImageChanged as u32);
+}
+
+#[test]
+fn a_second_analysis_uses_the_loaded_model() {
+    let night = Night::new();
+    let model = Model::default();
+    analyse(&night.group, &night.settings, &model).unwrap();
+    // The same size and time, but no longer a model, so a second load would fail.
+    let path = &night.settings.model;
+    let written = fs::metadata(path).unwrap();
+    let length = usize::try_from(written.len()).unwrap();
+    fs::write(path, vec![0; length]).unwrap();
+    let file = fs::File::options().write(true).open(path).unwrap();
+    file.set_modified(written.modified().unwrap()).unwrap();
+
+    let analysis = analyse(&night.group, &night.settings, &model).unwrap();
+
+    assert_eq!(analysis.streaks(), 3);
+}
+
+// The model loads and fails only when it runs, so the error comes from a run.
+#[test]
+fn a_model_that_fails_to_run_is_named() {
+    let night = Night::new();
+    let answer = [0.5; 12];
+    let bytes = made_up_model::model_bytes(&[2, 6], &answer);
+    fs::write(&night.settings.model, bytes).unwrap();
+
+    let error = analyse(&night.group, &night.settings, &Model::default()).unwrap_err();
+
+    // The code of the image crate for a model that is not a streak model.
+    assert_eq!(error.code(), 1009);
+    assert!(matches!(&error, AnalyseError::Model { path, .. } if path == &night.settings.model));
 }
