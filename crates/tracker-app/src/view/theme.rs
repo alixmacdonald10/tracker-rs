@@ -20,7 +20,7 @@ const BUTTON_HOVER: u32 = 0x0030_333a;
 pub const LINE: u32 = 0x002a_2c32;
 pub const TEXT: u32 = 0x00ed_eded;
 pub const SECONDARY: u32 = 0x00a8_aab0;
-/// The quietest grey. It keeps 4.5 to 1 contrast on each fill but that of a hovered button.
+/// The quietest grey. It keeps 4.5 to 1 contrast on each dark fill but that of a hovered button.
 pub const MUTED: u32 = 0x008c_8f98;
 const PRIMARY_HOVER: u32 = 0x00ff_ffff;
 const KEY_LINE: u32 = 0x003d_4048;

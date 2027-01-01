@@ -37,8 +37,9 @@ const ZOOM_PER_SCROLL_PX: f64 = 0.005;
 const THUMB_PX: f32 = 12.0;
 /// The least width of the column of the picture, until the globe is down to its third.
 const MAIN_WIDTH: f32 = 360.0;
-/// The most of its column that the words under the globe take. Longer text scrolls.
-const NOTES_SHARE: f32 = 0.4;
+/// The most of its column that the words under the globe take. Longer text scrolls. A narrow
+/// globe wraps them onto many lines, and they are the result, so they come before its size.
+const NOTES_SHARE: f32 = 0.6;
 /// The room of the distance under the globe: at the least its figure, at the most its name.
 const DISTANCE_WIDTH: f32 = 130.0;
 const DISTANCE_MAX_WIDTH: f32 = 260.0;
@@ -411,8 +412,9 @@ fn notes_panel(group: usize, notes: Notes) -> Stateful<Div> {
             .gap_x_4()
             .gap_y_2()
             .py_1()
-            // In a narrow globe the long name wraps, and the tilt stays beside it, so that
-            // both figures show in a low window.
+            // In a narrow globe the long name wraps, and the tilt stays beside it while there
+            // is room. The two values stay level.
+            .items_end()
             .child(
                 figure("Distance from the telescope at the images", distance)
                     .flex_grow_1()
