@@ -63,12 +63,17 @@ jobs:
         run: |
           # A failure of git must fail the step.
           set -o pipefail
-          # Each name in each commit of each branch, because a deleted file stays public. `-m`
-          # adds what a merge commit changes. An archive can hold any of these files.
-          files=$(git log --all -m -z --name-only --pretty=format: | tr '\0' '\n')
-          if grep -iE '\.(fit|fits|fts|onnx|pt|tle|part|fz|gz|bz2|xz|zst|z|zip|7z|tar|tgz)$' <<< "$files"; then exit 1; fi
+          # Each change in each commit of each branch, because a deleted file stays public. `-m`
+          # adds what a merge commit changes. The columns are added lines, removed lines and
+          # name, and git writes `-` for the lines of a binary file.
+          changes=$(git log --all -m -z --no-renames --numstat --pretty=format: | tr '\0' '\n')
+          files=$(cut -f3- <<< "$changes")
+          # By name, because git can take a FITS file for text.
+          if grep -iE '\.(fit|fits|fts|fz|onnx|pt|tle|part)$' <<< "$files"; then exit 1; fi
           # The made-up screenshots are the only pictures.
           if grep -iE '\.(png|jpe?g|gif|bmp|tiff?|webp)$' <<< "$files" | grep -v '^docs/screenshots/'; then exit 1; fi
+          # No other binary file, so an archive fails under any name.
+          if grep $'^-\t' <<< "$changes" | grep -viE $'\tdocs/screenshots/.*\\.png$'; then exit 1; fi
 
   lint:
     if: github.event_name != 'schedule'
