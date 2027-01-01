@@ -1,0 +1,11 @@
+# For the version of the next tag: `git-cliff --bumped-version`. `docs/usage.md` gives the rule.
+[git]
+tag_pattern = "^v[0-9]"
+# A commit with no `type:` prefix raises the version too.
+filter_unconventional = false
+
+[bump]
+# Before 1.0, a breaking change (`!`) raises the minor number and each other commit the patch.
+features_always_bump_minor = false
+breaking_always_bump_major = false
+initial_tag = "v0.1.0"
