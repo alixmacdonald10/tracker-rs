@@ -79,7 +79,8 @@ flowchart TD
     N -->|yes| A["Press Analyse"]
     A --> S{"Streaks<br/>found?"}
     S -->|no| NS["No streak found"]
-    S -->|yes| C{"Catalogue saved<br/>for that day?"}
+    S -->|yes| G["The globe slides out"]
+    G --> C{"Catalogue saved<br/>for that day?"}
     C -->|no| D["Press Download catalogue"]
     D --> C
     C -->|yes| M{"An object within<br/>the limits?"}
@@ -171,11 +172,18 @@ The `>` marks the **match**: the nearest object that is within both limits, 5′
 
 ## The globe and the time
 
+The app starts with no globe and no time bar. Both come out the first time that the group on
+screen has streaks, and the globe slides in from the right. After that they stay out. A group that
+you have not analysed shows the Earth with no orbit.
+
+**Hide globe**, at the top right, or `g`, puts both away. **Show globe** brings them back. While
+they are away, play stops, and the keys of the globe and the time do nothing. A new analysis does
+not bring them back. Opening another folder leaves them as they are.
+
 | Line on the globe | Meaning |
 |-------------------|---------|
 | Solid pink, with a dot | The orbit that the catalogue publishes for the match |
 | Dashed green, with a ring | The circular orbit that the app fitted to the streaks |
-| Solid orange | A made-up **sample orbit**, shown until there is a real one |
 
 The part of an orbit behind the Earth is faint. The orbit stays still and the Earth turns under
 it.
@@ -205,11 +213,14 @@ second. Drag the globe to turn it, and scroll to zoom.
 | `a` | Analyse the group |
 | `d` | Download the catalogue records that the group needs |
 | `b` `s` `c` | Show or hide the box, the streak, the catalogue position |
+| `g` | Hide or show the globe and the time bar |
 | Space | Play or pause |
 | `,` `.` | Back or on by 10 minutes |
 | `0` | Back to the time of the images |
 | Shift with an arrow | Turn the globe |
 | `=` `-` | Zoom in or out |
+
+Space, `,`, `.`, `0`, Shift with an arrow, `=` and `-` work only while the globe is out.
 
 ## Settings
 

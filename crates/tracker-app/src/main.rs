@@ -2,6 +2,7 @@
 
 mod camera;
 mod coastlines;
+mod drawer;
 mod globe;
 mod overlay;
 mod picture;
@@ -20,7 +21,7 @@ use gpui::{
 use view::{
     Analyse, DownloadCatalogue, ImageTime, NextGroup, NextImage, OpenFolder, PlayPause,
     PreviousGroup, PreviousImage, Quit, StepBack, StepForward, ToggleBox, ToggleCatalogue,
-    ToggleStreak, Tracker, TurnDown, TurnLeft, TurnRight, TurnUp, ZoomIn, ZoomOut,
+    ToggleGlobe, ToggleStreak, Tracker, TurnDown, TurnLeft, TurnRight, TurnUp, ZoomIn, ZoomOut,
 };
 
 // TODO: add a UI logo.
@@ -54,6 +55,7 @@ fn start(cx: &mut App) {
         KeyBinding::new("s", ToggleStreak, None),
         KeyBinding::new("c", ToggleCatalogue, None),
         KeyBinding::new("d", DownloadCatalogue, None),
+        KeyBinding::new("g", ToggleGlobe, None),
     ]);
     cx.on_action(|_: &Quit, cx| cx.quit());
     cx.set_menus([Menu::new("Tracker").items([

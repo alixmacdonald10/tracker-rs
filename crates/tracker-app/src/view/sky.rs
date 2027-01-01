@@ -1,21 +1,23 @@
-//! The globe, the time bar, and the controls for both.
+//! The globe, the time bar, the controls for both, and when they are out.
 
 use std::{cell::Cell, rc::Rc, time::Duration};
 
 use gpui::{
-    AnyElement, Bounds, Context, Div, DragMoveEvent, Empty, MouseButton, MouseDownEvent, Pixels,
-    Point, ScrollEvent, Task, Window, canvas, div, fill, point, prelude::*, px, relative, rgb,
-    size,
+    AnimationExt, AnyElement, Bounds, Context, Div, DragMoveEvent, Empty, MouseButton,
+    MouseDownEvent, Pixels, Point, ScrollEvent, SpringAnimation, SpringConfig, Stateful, Task,
+    Window, canvas, div, fill, point, prelude::*, px, relative, rgb, size,
 };
-use tracker_session::{Instant, earth_angle};
+use tracker_session::{Analysis, Instant, earth_angle};
 
 use super::{
-    ImageTime, LINE, MUTED, PANEL, PlayPause, SELECTED, StepBack, StepForward, TEXT, Tracker,
-    TurnDown, TurnLeft, TurnRight, TurnUp, ZoomIn, ZoomOut, button, disabled_button, orbit::drawn,
+    ImageTime, LINE, MUTED, PANEL, PlayPause, SELECTED, SIDEBAR_WIDTH, StepBack, StepForward, TEXT,
+    ToggleGlobe, Tracker, TurnDown, TurnLeft, TurnRight, TurnUp, ZoomIn, ZoomOut, button,
+    disabled_button, orbit::drawn,
 };
 use crate::{
     camera::Camera,
     coastlines::coastlines,
+    drawer::Drawer,
     globe::{Globe, globe},
     timeline::{Timeline, offset_label, utc_label},
 };
@@ -32,6 +34,8 @@ const ZOOM_PER_SCROLL_PX: f64 = 0.005;
 const THUMB_PX: f32 = 12.0;
 /// The most of its column that the words under the globe take. Longer text scrolls.
 const NOTES_SHARE: f32 = 0.4;
+/// The slide of the globe. It is damped enough that the globe does not go past its place.
+const SLIDE: SpringConfig = SpringConfig::new(600.0, 49.0, 1.0);
 
 /// A drag that started on the globe.
 struct TurnDrag;
@@ -50,6 +54,7 @@ pub(super) struct Sky {
     slider: Rc<Cell<Bounds<Pixels>>>,
     /// Moves the time while it plays. Dropping it stops it.
     ticking: Option<Task<()>>,
+    drawer: Drawer,
 }
 
 impl Default for Sky {
@@ -61,6 +66,7 @@ impl Default for Sky {
             pointer: Point::default(),
             slider: Rc::default(),
             ticking: None,
+            drawer: Drawer::default(),
         }
     }
 }
@@ -137,8 +143,44 @@ impl Tracker {
         cx.notify();
     }
 
-    /// Adds what the keys of the globe and the time do to `root`.
-    pub(super) fn sky_actions(root: Div, cx: &mut Context<Self>) -> Div {
+    /// Opens the globe for the first time, when the shown group has streaks.
+    pub(super) fn reveal_globe(&mut self) {
+        let streaks = self.shown_analysis().map_or(0, Analysis::streaks);
+        self.sky.drawer.reveal(streaks);
+    }
+
+    /// Hides or shows a globe that has opened.
+    fn toggle_globe(&mut self, cx: &mut Context<Self>) {
+        // A globe that is out of sight does not play.
+        let now = self.sky.timeline.offset_s();
+        self.move_time(|time| time.seek(now), cx);
+        self.sky.drawer.toggle();
+        cx.notify();
+    }
+
+    /// The button that hides and shows the globe, once it has opened.
+    pub(super) fn globe_button(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let label = match self.sky.drawer {
+            Drawer::Unopened => return None,
+            Drawer::Open => "Hide globe",
+            Drawer::Hidden => "Show globe",
+        };
+        let press = cx.listener(|this, _, _, cx| this.toggle_globe(cx));
+        Some(
+            button("toggle-globe", label, false)
+                .flex_none()
+                .on_click(press),
+        )
+    }
+
+    /// Adds what the keys of the globe and the time do to `root`. While the globe is not out,
+    /// only the key that shows it does anything.
+    pub(super) fn sky_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
+        let root =
+            root.on_action(cx.listener(|this, _: &ToggleGlobe, _, cx| this.toggle_globe(cx)));
+        if self.sky.drawer != Drawer::Open {
+            return root;
+        }
         root.on_action(cx.listener(|this, _: &PlayPause, _, cx| this.toggle_play(cx)))
             .on_action(cx.listener(|this, _: &StepBack, _, cx| this.step_time(-KEY_STEP_S, cx)))
             .on_action(cx.listener(|this, _: &StepForward, _, cx| this.step_time(KEY_STEP_S, cx)))
@@ -153,7 +195,35 @@ impl Tracker {
             .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.zoom(1.0 / KEY_ZOOM, cx)))
     }
 
-    pub(super) fn globe_panel(&self, cx: &mut Context<Self>) -> Div {
+    /// The globe, as it slides in from the right edge or out to it. `None` until it first
+    /// opens.
+    pub(super) fn globe_drawer(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
+        let out = match self.sky.drawer {
+            Drawer::Unopened => return None,
+            Drawer::Open => 1.0,
+            Drawer::Hidden => 0.0,
+        };
+        // The panel keeps its full width as it slides, so that the globe moves and does not grow.
+        let width = (window.viewport_size().width - px(SIDEBAR_WIDTH)) / 2.0;
+        let panel = div()
+            .flex()
+            .flex_none()
+            .w(width)
+            .child(self.globe_panel(cx));
+        let drawer = div().flex().flex_none().overflow_hidden().child(panel);
+        let slide = SpringAnimation::new(SLIDE).to(out).from(0.0);
+        Some(
+            drawer.with_spring("globe-drawer", slide, move |drawer, shown| {
+                drawer.w(width * shown)
+            }),
+        )
+    }
+
+    fn globe_panel(&self, cx: &mut Context<Self>) -> Div {
         // With no group there is no time, and the Earth is drawn with no turn.
         let (angle, orbits, lines) = match self.epoch() {
             Some(epoch) => {
@@ -222,7 +292,11 @@ impl Tracker {
             )
     }
 
-    pub(super) fn time_bar(&self, cx: &mut Context<Self>) -> Div {
+    /// The time bar drives only the globe, so it is out when the globe is. `None` when it is not.
+    pub(super) fn time_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
+        if self.sky.drawer != Drawer::Open {
+            return None;
+        }
         let epoch = self.epoch();
         let timeline = self.sky.timeline;
         let play: AnyElement = if epoch.is_some() {
@@ -249,13 +323,14 @@ impl Tracker {
             .child(div().flex_none().text_color(rgb(MUTED)).child("+24h"))
             .child(fixed_width(70.0).children(offset))
             .child(fixed_width(160.0).text_color(rgb(MUTED)).children(time));
-        div()
+        let panel = div()
             .flex_none()
             .bg(rgb(PANEL))
             .border_t_1()
             .border_color(rgb(LINE))
             .child(bar)
-            .children(apart.map(|words| div().px_2().pb_2().child(words)))
+            .children(apart.map(|words| div().px_2().pb_2().child(words)));
+        Some(panel)
     }
 
     fn slider(&self, cx: &mut Context<Self>) -> impl IntoElement {

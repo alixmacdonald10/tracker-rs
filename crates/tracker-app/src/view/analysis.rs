@@ -63,6 +63,7 @@ impl Tracker {
                     Err(why) => Run::Failed(why),
                 };
                 this.analyses.insert(group, run);
+                this.reveal_globe();
                 cx.notify();
             });
         });
@@ -169,7 +170,7 @@ impl Tracker {
     }
 
     /// The analysis of the shown group, when it is done.
-    fn shown_analysis(&self) -> Option<&Analysis> {
+    pub(super) fn shown_analysis(&self) -> Option<&Analysis> {
         match self.analyses.get(&self.shown.group) {
             Some(Run::Done(analysis, ..)) => Some(analysis),
             _ => None,

@@ -12,8 +12,6 @@ use crate::camera::{Camera, Seen, pieces};
 
 const OCEAN: u32 = 0x0017_2a3d;
 const COAST: u32 = 0x006f_93ae;
-/// The sample orbit.
-pub const SAMPLE: u32 = 0x00e0_a458;
 /// What comes from the catalogue: its orbit here, and its marks on the pictures.
 pub const CATALOGUE: u32 = 0x00e0_7ad9;
 /// Our fitted orbit.
@@ -36,12 +34,6 @@ pub struct OrbitPath {
 }
 
 impl OrbitPath {
-    /// The whole sample orbit, and the place of the object on it at `time`.
-    #[must_use]
-    pub fn of(orbit: &CircularOrbit, time: Instant) -> Self {
-        Self::from_km(orbit.ring_km(), orbit.position_km(time), SAMPLE)
-    }
-
     // TODO: draw an uncertainty cloud.
     /// The whole of our fitted orbit, and the place of the object on it at `time`.
     #[must_use]
@@ -241,7 +233,7 @@ mod tests {
         assert!(apart(km(path.ring[0]), orbit.position_km(epoch).unwrap()) < 0.001);
         assert!(apart(km(path.object), orbit.position_km(later).unwrap()) < 0.001);
         assert_eq!(path.colour, CATALOGUE);
-        assert_ne!(OrbitPath::of(&self::orbit(), epoch).colour, CATALOGUE);
+        assert_ne!(OrbitPath::fitted(&self::orbit(), epoch).colour, CATALOGUE);
     }
 
     #[test]
@@ -292,7 +284,7 @@ mod tests {
     #[test]
     fn a_drawn_orbit_is_in_earth_radii() {
         let orbit = orbit();
-        let path = OrbitPath::of(&orbit, orbit.epoch);
+        let path = OrbitPath::fitted(&orbit, orbit.epoch);
 
         assert_near(path.object, [3.0, 0.0, 0.0]);
         assert_near(path.ring[0], [3.0, 0.0, 0.0]);
@@ -303,7 +295,7 @@ mod tests {
     fn the_object_moves_along_the_orbit() {
         let orbit = orbit();
         let later = orbit.epoch + Duration::from_seconds(600.0);
-        let path = OrbitPath::of(&orbit, later);
+        let path = OrbitPath::fitted(&orbit, later);
 
         assert!(path.object[1] > 0.1, "{:?}", path.object);
     }
@@ -314,7 +306,7 @@ mod tests {
             radius_km: 42_164.0,
             ..orbit()
         };
-        let path = OrbitPath::of(&orbit, orbit.epoch);
+        let path = OrbitPath::fitted(&orbit, orbit.epoch);
         let mut camera = Camera::default();
         // Level with the plane of the orbit, which is where a step of it looks longest.
         camera.drag(0.0, -20.0 / 0.35);
@@ -340,7 +332,7 @@ mod tests {
             radius_km: 2.0 * orbit.radius_km,
             ..orbit
         };
-        let path = |orbit| OrbitPath::of(&orbit, orbit.epoch);
+        let path = |orbit| OrbitPath::fitted(&orbit, orbit.epoch);
 
         assert!((extent(&[path(orbit)]) - 3.0).abs() < 1e-6);
         assert!((extent(&[path(orbit), path(farther)]) - 6.0).abs() < 1e-6);
@@ -356,8 +348,8 @@ mod tests {
         let path = OrbitPath::fitted(&orbit, later);
 
         assert_eq!((path.colour, path.dashed), (FITTED, true));
-        assert!(!OrbitPath::of(&orbit, later).dashed);
-        assert_near(path.object, OrbitPath::of(&orbit, later).object);
+        let km = orbit.position_km(later);
+        assert_near(path.object, km.map(|part| part / EARTH_RADIUS_KM));
         assert_near(path.ring[path.ring.len() / 4], [0.0, 3.0, 0.0]);
     }
 }

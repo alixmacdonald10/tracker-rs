@@ -1,8 +1,6 @@
 //! The orbits of the shown group: what the globe draws of them, and what the window says.
 
-use tracker_session::{
-    ALONG_ARCSEC, Candidate, CircularOrbit, Instant, OrbitFit, Search, apart_deg,
-};
+use tracker_session::{ALONG_ARCSEC, Candidate, Instant, OrbitFit, Search, apart_deg};
 
 use super::{Tracker, analysis::Run};
 use crate::globe::OrbitPath;
@@ -52,7 +50,7 @@ fn known<'a>(run: Option<&'a Run>, search: Option<&'a Search>) -> Known<'a> {
 }
 
 /// The orbits that the globe draws at `time`, and the words under it. `epoch` is the time of
-/// the images. With no orbit of the object, it draws a sample orbit and says so.
+/// the images.
 pub(super) fn drawn(known: &Known, epoch: Instant, time: Instant) -> (Vec<OrbitPath>, Vec<String>) {
     let mut paths = Vec::new();
     let mut lines = Vec::new();
@@ -90,10 +88,6 @@ pub(super) fn drawn(known: &Known, epoch: Instant, time: Instant) -> (Vec<OrbitP
         }
         Some(None) => lines.push("No orbit fits these streaks.".to_owned()),
         None => {}
-    }
-    if paths.is_empty() {
-        paths.push(OrbitPath::of(&sample_orbit(epoch), time));
-        lines.push("Sample orbit, not from your images.".to_owned());
     }
     (paths, lines)
 }
@@ -134,31 +128,18 @@ fn apart_words(degrees: f64) -> String {
     )
 }
 
-/// The made-up orbit that is drawn when there is no orbit of the object. It is high and a
-/// little tilted, as the objects in the images are.
-fn sample_orbit(epoch: Instant) -> CircularOrbit {
-    CircularOrbit {
-        radius_km: 42_164.0,
-        tilt_deg: 10.0,
-        node_deg: 40.0,
-        angle_deg: 0.0,
-        epoch,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
-    use tracker_session::{Analysis, Day, Limits, Measured, Streak};
+    use tracker_session::{Analysis, CircularOrbit, Day, Limits, Measured, Streak};
 
     use super::*;
     use crate::{
-        globe::{CATALOGUE, FITTED, SAMPLE},
+        globe::{CATALOGUE, FITTED},
         made_up_elements::{stretched, three_lines},
         view::candidates::Catalogue,
     };
 
-    const SAMPLE_LINE: &str = "Sample orbit, not from your images.";
     const SOLID_LINE: &str = "Solid: catalogue orbit of MADE UP 3. No error bar.";
     const NO_FIT_LINE: &str = "No orbit fits these streaks.";
     const ENDS_LINE: &str = "The ± assumes streak ends good to 2″.";
@@ -187,8 +168,11 @@ mod tests {
     fn fit(distance_km: f64, plus_or_minus_km: f64, tilt_deg: f64) -> OrbitFit {
         OrbitFit {
             orbit: CircularOrbit {
+                radius_km: 42_164.0,
                 tilt_deg,
-                ..sample_orbit(epoch())
+                node_deg: 40.0,
+                angle_deg: 0.0,
+                epoch: epoch(),
             },
             distance_km,
             plus_or_minus_km,
@@ -201,11 +185,11 @@ mod tests {
     }
 
     #[test]
-    fn with_nothing_known_it_draws_the_sample_and_says_so() {
+    fn with_nothing_known_it_draws_no_orbit_and_says_nothing() {
         let (colours, lines) = shown(&Known::default());
 
-        assert_eq!(colours, [SAMPLE]);
-        assert_eq!(lines, [SAMPLE_LINE]);
+        assert!(colours.is_empty(), "{colours:?}");
+        assert!(lines.is_empty(), "{lines:?}");
     }
 
     #[test]
@@ -327,8 +311,8 @@ mod tests {
 
         let (colours, lines) = shown(&known);
 
-        assert_eq!(colours, [SAMPLE]);
-        assert_eq!(lines, [NO_FIT_LINE, SAMPLE_LINE]);
+        assert!(colours.is_empty(), "{colours:?}");
+        assert_eq!(lines, [NO_FIT_LINE]);
     }
 
     #[test]

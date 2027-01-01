@@ -50,7 +50,8 @@ actions!(
         ToggleBox,
         ToggleStreak,
         ToggleCatalogue,
-        DownloadCatalogue
+        DownloadCatalogue,
+        ToggleGlobe
     ]
 );
 
@@ -58,6 +59,8 @@ actions!(
 const NO_SKY: &str = "no sky coordinates in the header (plate-solve the image first)";
 /// What the window says when a header gives its sky coordinates in no form that is read.
 const NO_MATRIX: &str = "the header has no CD matrix, the only form of plate solution that is read";
+/// The width of the list of groups.
+const SIDEBAR_WIDTH: f32 = 180.0;
 /// About three rows of image tabs. More rows scroll, so that the picture keeps its space.
 const TABS_MAX_HEIGHT: f32 = 92.0;
 /// The least width for the name of the file under the picture.
@@ -221,6 +224,7 @@ impl Tracker {
             self.group_list.scroll_to_item(shown.group);
         }
         self.shown = shown;
+        self.reveal_globe();
         self.tab_list.scroll_to_item(shown.image);
         self.load_shown(cx);
         cx.notify();
@@ -302,7 +306,8 @@ impl Tracker {
                 button("open", "Open folder", false)
                     .on_click(cx.listener(|_, _, window, cx| Self::choose_folder(window, cx))),
             )
-            .child(path_text(folder).text_color(rgb(MUTED)))
+            .child(path_text(folder).flex_1().text_color(rgb(MUTED)))
+            .children(self.globe_button(cx))
     }
 
     fn sidebar(&self, cx: &mut Context<Self>) -> Div {
@@ -329,7 +334,7 @@ impl Tracker {
             .flex()
             .flex_col()
             .flex_none()
-            .w(px(180.0))
+            .w(px(SIDEBAR_WIDTH))
             .bg(rgb(PANEL))
             .border_r_1()
             .border_color(rgb(LINE))
@@ -463,8 +468,8 @@ impl Tracker {
 
 // TODO: sharpen the UI.
 impl Render for Tracker {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        Self::sky_actions(div(), cx)
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sky_actions(div(), cx)
             .key_context("Tracker")
             .track_focus(&self.focus)
             .on_action(cx.listener(|_, _: &OpenFolder, window, cx| {
@@ -501,9 +506,9 @@ impl Render for Tracker {
                     .min_h_0()
                     .child(self.sidebar(cx))
                     .child(self.main_panel(cx))
-                    .child(self.globe_panel(cx)),
+                    .children(self.globe_drawer(window, cx)),
             )
-            .child(self.time_bar(cx))
+            .children(self.time_bar(cx))
     }
 }
 
